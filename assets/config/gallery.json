@@ -1,0 +1,72 @@
+{
+  "entries": [
+    {
+      "path": "assets/cg/666mb_discovery.png",
+      "title": "666MB 的記憶體區塊"
+    },
+    {
+      "path": "assets/cg/server_room_glitch.png",
+      "title": "地下機房的雪花屏"
+    },
+    {
+      "path": "assets/cg/ghost_behind.png",
+      "title": "站在身後的她"
+    },
+    {
+      "path": "assets/cg/im_still_here.png",
+      "title": "I'M STILL HERE"
+    },
+    {
+      "path": "assets/cg/library_revelation.png",
+      "title": "羽月的發現"
+    },
+    {
+      "path": "assets/cg/rooftop_promise.png",
+      "title": "天台的承諾"
+    },
+    {
+      "path": "assets/cg/datastream_faces.png",
+      "title": "數據流中的臉"
+    },
+    {
+      "path": "assets/cg/ending_true.png",
+      "title": "傳奇工作室與靈魂伴侶"
+    },
+    {
+      "path": "assets/cg/ending_commercial.png",
+      "title": "商業科技巨頭"
+    },
+    {
+      "path": "assets/cg/ending_indie.png",
+      "title": "全球開源傳奇"
+    },
+    {
+      "path": "assets/cg/ending_academic.png",
+      "title": "頂級量化交易官"
+    },
+    {
+      "path": "assets/cg/ending_pointer.png",
+      "title": "指針亡魂"
+    },
+    {
+      "path": "assets/cg/ending_parasite.png",
+      "title": "活性賽博寄生體"
+    },
+    {
+      "path": "assets/cg/ending_segfault.png",
+      "title": "理智段錯誤"
+    },
+    {
+      "path": "assets/cg/ending_ascendance.png",
+      "title": "數位飛升"
+    },
+    {
+      "path": "assets/cg/ending_survivor.png",
+      "title": "孤獨生還者"
+    },
+    {
+      "path": "assets/cg/ending_reset.png",
+      "title": "強制重置"
+    }
+  ]
+}

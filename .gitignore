@@ -1,37 +1,85 @@
+### ==============================================================================
+
+### Build & Dependency Directories (編譯與依賴目錄)
+
+### ==============================================================================
+
 build/
+build-test/
+build-dev/
 vcpkg/
+vcpkg_installed/
+third_party/
+venv/ 
+
+### ==============================================================================
+
+### IDE & Tooling Configurations (開發工具與編輯器暫存)
+
+### ==============================================================================
+
+.vscode/
+.VSCodeCounter/
+.venv/
+vscode-extension/
+private/
+benchmark/
+
+### ==============================================================================
+
+### Distribution & Output Artifacts (發行與打包輸出)
+
+### ==============================================================================
+
+dist/
+dist-dev/
+dist-test/
+game/
+packed_code.md
 code_packer.py
 .packerignore
+build_test.bat
+*.zip 
+
+### ==============================================================================
+
+### Media & Assets (多媒體與資源檔案)
+
+### ==============================================================================
+
+imgui/
+demo_long.json
+test.json
+screenshots/
 *.png
 *.jpg
 *.ttf
 *.ogg
 *.wav
+*.pak
+data/ 
 
-third_party/
-.vscode/
-.VSCodeCounter/
-.venv/
-dist/
-saves/
-imgui.ini
-packed_code.md
-data.pak
-devtools/*
-build-test/
-build_test.bat
-dist-test/
-demo_long.json
-test.gality
-TODO.md
+### ==============================================================================
 
-!devtools/scripts/
-game/
-dist-dev/
-vcpkg_installed/
-.agent.md
-screenshots/
-*.zip
-build-dev/
-assets copy/
+### Development, Tests & Demos (開發、測試與範例)
+
+### ==============================================================================
+
+dev/
 test/
+test_gality/
+demo_long/
+
+
+### ==============================================================================
+
+### Runtime & Local Data (執行期本地檔案與存檔)
+
+### ==============================================================================
+
+saves/
+*.ini
+TODO.md
+agent/
+__pycache__/
+translation_cache.json

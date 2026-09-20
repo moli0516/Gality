@@ -42,6 +42,8 @@ private:
     sf::RectangleShape panel;
     sf::RectangleShape panelBorder;
     sf::Text headerTitle;
+    std::function<void(const std::string&)> onSFXCallback;
+
 
     std::vector<SlotCard> slots;
     const int maxSlots = 6;
@@ -141,6 +143,9 @@ public:
     SaveLoadUI() : headerTitle(font) {
         ensureSlotsCreated();
     }
+    void setSFXCallback(std::function<void(const std::string&)> cb) {
+        onSFXCallback = cb;
+    }
 
     bool loadFont(const std::string& fontPath) {
         fontDataBuffer.clear();
@@ -188,7 +193,10 @@ public:
         if (!visible) return;
 
         for (auto& slot : slots) {
-            if (slot.box.getGlobalBounds().contains(mPos)) {
+            bool wasHovered = slot.isHovered;
+            bool nowHovered = slot.box.getGlobalBounds().contains(mPos);
+
+            if (nowHovered) {
                 slot.isHovered = true;
                 slot.box.setFillColor(sf::Color(50, 60, 85, 240));
                 slot.box.setOutlineThickness(2.0f);
@@ -199,6 +207,11 @@ public:
                 slot.box.setOutlineThickness(1.5f);
                 slot.box.setOutlineColor(slot.hasData ? sf::Color(70, 85, 115) : sf::Color(45, 50, 65));
             }
+
+            // ⚠️ 只在「新 hover」時播放
+            if (!wasHovered && nowHovered && onSFXCallback) {
+                onSFXCallback("hover");
+            }
         }
     }
 
@@ -208,10 +221,17 @@ public:
         for (const auto& slot : slots) {
             if (slot.box.getGlobalBounds().contains(mPos)) {
                 if (currentMode == SaveLoadMode::Save) {
+                    // 存檔模式：任何點擊都有效
+                    if (onSFXCallback) onSFXCallback("click");
                     if (onSaveRequested) onSaveRequested(slot.slotIndex);
                 } else {
-                    if (slot.hasData && onLoadRequested) {
-                        onLoadRequested(slot.slotIndex);
+                    // 讀檔模式：只有有資料的槽位有效
+                    if (slot.hasData) {
+                        if (onSFXCallback) onSFXCallback("click");
+                        if (onLoadRequested) onLoadRequested(slot.slotIndex);
+                    } else {
+                        if (onSFXCallback) onSFXCallback("error");
+                        return true;  // 不關閉
                     }
                 }
                 close();

@@ -21,6 +21,7 @@ struct SaveSnapshot {
     std::unordered_map<std::string, int> intFlags;
 
     std::string bgImagePath;
+    std::string cgImagePath;
     std::map<CharSlot, std::string> slotTextures;
     std::optional<CharSlot> activeSlot;
     std::string weather = "none";
@@ -46,6 +47,7 @@ public:
             saveJson["currentNodeId"] = snapshot.currentNodeId;
             saveJson["flags"] = snapshot.intFlags;
             saveJson["bgImagePath"] = snapshot.bgImagePath;
+            saveJson["cgImagePath"] = snapshot.cgImagePath;
             saveJson["weather"] = snapshot.weather;
             saveJson["bgmPath"] = snapshot.bgmPath;
             saveJson["timestamp"] = snapshot.timestamp;
@@ -91,6 +93,7 @@ public:
             }
             outSnapshot.bgImagePath = saveJson.value("bgImagePath", "");
             outSnapshot.weather = saveJson.value("weather", "none");
+            outSnapshot.cgImagePath = saveJson.value("cgImagePath", "");
             outSnapshot.bgmPath = saveJson.value("bgmPath", "");
             outSnapshot.timestamp = saveJson.value("timestamp", "Unknown Time");
 

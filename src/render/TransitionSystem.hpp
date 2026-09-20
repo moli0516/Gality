@@ -19,8 +19,14 @@ private:
     float duration = 1.0f;
     float softness = 0.15f;
     bool shaderLoaded = false;
+    std::function<void(const std::string&)> onSFXCallback;
+
 
 public:
+    void setSFXCallback(std::function<void(const std::string&)> cb) {
+        onSFXCallback = cb;
+    }
+
     TransitionSystem(sf::Vector2u windowSize) {
         std::string shaderText;
         if (AssetPack::readTextFile("shaders/transition.frag", shaderText, "data.pak")) {
@@ -45,6 +51,7 @@ public:
     // 觸發轉場：快照當前場景，並載入遮罩
     void start(const sf::RenderTexture& currentScene, const std::string& maskNameOrPath, float transitionDuration = 1.0f, float edgeSoftness = 0.15f) {
         if (!shaderLoaded) return;
+        if (onSFXCallback) onSFXCallback("transition");
 
         // 1. 快照當前舊畫面
         oldSceneBuffer.clear(sf::Color::Transparent);

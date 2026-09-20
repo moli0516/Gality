@@ -17,6 +17,10 @@ private:
 
     sf::Sprite bgSprite;
 
+    // ⚠️ 新增：CG 覆蓋層
+    std::string currentCgPath;
+    sf::Sprite cgSprite;
+
     std::map<CharSlot, sf::Sprite> characterSprites;
     std::map<CharSlot, std::string> currentSlotPaths;
 
@@ -72,12 +76,13 @@ private:
     }
 
 public:
-    LayerRenderer() : emptyTexture(), bgSprite(emptyTexture) {
+    LayerRenderer()
+        : emptyTexture(), bgSprite(emptyTexture), cgSprite(emptyTexture) {
         (void)emptyTexture.resize(sf::Vector2u(1, 1));
     }
 
     LayerRenderer(LRUCache<std::string, std::shared_ptr<sf::Texture>>& cache)
-        : textureCachePtr(&cache), emptyTexture(), bgSprite(emptyTexture) {
+        : textureCachePtr(&cache), emptyTexture(), bgSprite(emptyTexture), cgSprite(emptyTexture) {
         (void)emptyTexture.resize(sf::Vector2u(1, 1));
     }
 
@@ -109,6 +114,7 @@ public:
 
     void update(float /*dt*/) {}
 
+    // ===== 背景 =====
     void setBackground(const std::string& path) {
         if (path.empty() || path == currentBgPath) return;
         currentBgPath = path;
@@ -130,6 +136,49 @@ public:
         }
     }
 
+    // ===== ⚠️ 新增：CG 覆蓋層 =====
+    void setCG(const std::string& path) {
+        // 清除 CG
+        if (path.empty() || path == "clear" || path == "none") {
+            currentCgPath.clear();
+            return;
+        }
+
+        // 同一路徑，不重載
+        if (path == currentCgPath) return;
+        currentCgPath = path;
+
+        auto texPtr = getOrLoadTexture(path);
+        if (texPtr) {
+            cgSprite.setTexture(*texPtr, true);
+        } else {
+            std::cerr << "[LayerRenderer] Failed to load CG: " << path << std::endl;
+            currentCgPath.clear();
+        }
+    }
+
+    void setCG(const std::string& path, sf::Vector2u windowSize) {
+        setCG(path);
+        if (currentCgPath.empty()) return;
+
+        auto bounds = cgSprite.getLocalBounds();
+        if (bounds.size.x > 0 && bounds.size.y > 0) {
+            cgSprite.setScale(sf::Vector2f(
+                static_cast<float>(windowSize.x) / bounds.size.x,
+                static_cast<float>(windowSize.y) / bounds.size.y
+            ));
+        }
+    }
+
+    const std::string& getCurrentCG() const {
+        return currentCgPath;
+    }
+
+    bool hasCG() const {
+        return !currentCgPath.empty();
+    }
+
+    // ===== 單槽位角色（相容舊 API） =====
     void setCharacter(const std::string& path) {
         std::map<CharSlot, std::string> slots;
         if (!path.empty()) {
@@ -138,6 +187,7 @@ public:
         updateCharacters(slots, CharSlot::Center);
     }
 
+    // ===== 多槽位角色 =====
     void updateCharacters(const std::map<CharSlot, std::string>& newSlots,
                           std::optional<CharSlot> activeSlot) {
         // 移除不再使用的槽位
@@ -209,6 +259,11 @@ public:
             // 底部對齊畫面底部（讓角色進入對話框）
             sprite.setPosition(sf::Vector2f(posX, windowHeight + characterBottomOffset));
             target.draw(sprite);
+        }
+
+        // ===== ⚠️ CG 覆蓋層（在角色立繪之上） =====
+        if (!currentCgPath.empty()) {
+            target.draw(cgSprite);
         }
     }
 };

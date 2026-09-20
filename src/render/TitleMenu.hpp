@@ -90,6 +90,7 @@ private:
     MenuTextConfig subtitleConfig;
     MenuTextConfig versionConfig;
     std::vector<MenuButtonConfig> buttonConfigs;
+    
 
     // ===== BGM 設定 =====
     TitleBGMConfig bgmConfig;
@@ -112,6 +113,7 @@ private:
     std::unique_ptr<WeatherSystem> sakuraWeather;
 
     float kenBurnsTime = 0.0f;
+    std::function<void(const std::string&)> onSFXCallback;
 
     struct MenuButton {
         sf::RectangleShape shape;
@@ -463,6 +465,9 @@ public:
         , subtitleText(font)
         , versionText(font)
     {}
+    void setSFXCallback(std::function<void(const std::string&)> cb) {
+        onSFXCallback = cb;
+    }
 
     // ========================================================================
     // 載入字型
@@ -580,12 +585,12 @@ public:
         actionCallbacks[action] = callback;
     }
 
-    void setVisible(bool show) {
+    void setVisible(bool show, bool keepBGM = false) {
         visible = show;
         if (show) {
             playBGM();
         } else {
-            if (bgmConfig.stopOnStart) {
+            if (!keepBGM && bgmConfig.stopOnStart) {
                 stopBGM();
             }
         }
@@ -634,7 +639,10 @@ public:
     void updateHover(sf::Vector2f mousePosF) {
         if (!visible) return;
         for (auto& btn : buttons) {
-            if (btn.shape.getGlobalBounds().contains(mousePosF)) {
+            bool wasHovered = btn.isHovered;
+            bool nowHovered = btn.shape.getGlobalBounds().contains(mousePosF);
+
+            if (nowHovered) {
                 btn.isHovered = true;
                 btn.shape.setFillColor(btn.config.hoverColor);
                 btn.shape.setOutlineColor(btn.config.hoverOutlineColor);
@@ -643,6 +651,11 @@ public:
                 btn.shape.setFillColor(btn.config.baseColor);
                 btn.shape.setOutlineColor(btn.config.outlineColor);
             }
+
+            // ⚠️ 只在「新 hover」時播放
+            if (!wasHovered && nowHovered && onSFXCallback) {
+                onSFXCallback("hover");
+            }
         }
     }
 
@@ -650,6 +663,7 @@ public:
         if (!visible) return false;
         for (auto& btn : buttons) {
             if (btn.shape.getGlobalBounds().contains(mousePosF)) {
+                if (onSFXCallback) onSFXCallback("click");
                 auto it = actionCallbacks.find(btn.action);
                 if (it != actionCallbacks.end() && it->second) {
                     it->second();

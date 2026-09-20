@@ -1,0 +1,38 @@
+{
+  "enabled": true,
+  "globalVolume": 0.6,
+  "sounds": {
+    "click": {
+      "path": "assets/audio/sfx_click.ogg",
+      "volume": 0.8
+    },
+    "hover": {
+      "path": "assets/audio/sfx_hover.ogg",
+      "volume": 0.4
+    },
+    "transition": {
+      "path": "assets/audio/sfx_transition.ogg",
+      "volume": 0.7
+    },
+    "save": {
+      "path": "assets/audio/sfx_save.ogg",
+      "volume": 0.8
+    },
+    "load": {
+      "path": "assets/audio/sfx_load.ogg",
+      "volume": 0.8
+    },
+    "cg_unlock": {
+      "path": "assets/audio/sfx_cg_unlock.ogg",
+      "volume": 1.0
+    },
+    "choice": {
+      "path": "assets/audio/sfx_choice.ogg",
+      "volume": 0.8
+    },
+    "error": {
+      "path": "assets/audio/sfx_error.ogg",
+      "volume": 0.6
+    }
+  }
+}

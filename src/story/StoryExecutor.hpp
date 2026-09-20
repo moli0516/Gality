@@ -47,11 +47,13 @@ public:
 
     // 更新當前舞台外觀狀態，以確保 push 時能截取最新幀
     void updatePresentationState(const std::string& bg,
+                                const std::string& cg,          // ← 新增
                                 const std::map<CharSlot, std::string>& slots,
                                 std::optional<CharSlot> activeSlot,
                                 const std::string& weather,
                                 const std::string& bgm) {
         currentPresentationState.bgImagePath = bg;
+        currentPresentationState.cgImagePath = cg;    // ← 新增
         currentPresentationState.slotTextures = slots;
         currentPresentationState.activeSlot = activeSlot;
         currentPresentationState.weather = weather;

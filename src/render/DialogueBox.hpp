@@ -122,6 +122,7 @@ private:
     std::function<void()> onLoadCallback;
     std::function<void()> onMenuCallback;
     std::function<void()> onAdvanceCallback;
+    std::function<void(const std::string&)> onSFXCallback;
 
     // ------------------------------------------------------------------------
     // 取得目前字型（安全 fallback）
@@ -486,6 +487,10 @@ public:
         return false;
     }
 
+    void setSFXCallback(std::function<void(const std::string&)> cb) {
+        onSFXCallback = cb;
+    }
+
     // ========================================================================
     // 套用主題
     // ========================================================================
@@ -708,7 +713,13 @@ public:
     void updateButtonHover(sf::Vector2f mousePosF) {
         if (!buttonsEnabled || hiddenMode) return;
         for (auto& btn : functionButtons) {
+            bool wasHovered = btn.isHovered;
             btn.isHovered = btn.shape.getGlobalBounds().contains(mousePosF);
+
+            // ⚠️ 只在「從未 hover → hover」時播放
+            if (!wasHovered && btn.isHovered && onSFXCallback) {
+                onSFXCallback("hover");
+            }
         }
     }
 
@@ -717,6 +728,7 @@ public:
 
         for (auto& btn : functionButtons) {
             if (btn.shape.getGlobalBounds().contains(mousePosF)) {
+                if (onSFXCallback) onSFXCallback("click");
                 switch (btn.action) {
                     case ButtonAction::Auto:
                         autoMode = !autoMode;

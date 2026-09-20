@@ -63,6 +63,7 @@ private:
     };
     std::vector<TabButton> tabButtons;
     Tab currentTab = Tab::Audio;
+    std::function<void(const std::string&)> onSFXCallback;
 
     struct SliderControl {
         std::string label;
@@ -487,6 +488,9 @@ public:
     SettingsUI() : titleText(font), confirmText(font) {
         buildControls();
     }
+    void setSFXCallback(std::function<void(const std::string&)> cb) {
+        onSFXCallback = cb;
+    }
 
     bool loadFont(const std::string& fontPath) {
         fontDataBuffer.clear();
@@ -543,10 +547,12 @@ public:
 
         if (confirmVisible) {
             if (confirmYesBtn.bounds.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 if (confirmYesCallback) confirmYesCallback();
                 return true;
             }
             if (confirmNoBtn.bounds.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 closeConfirm();
                 return true;
             }
@@ -555,6 +561,7 @@ public:
 
         for (auto& tb : tabButtons) {
             if (tb.bounds.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 currentTab = tb.tab;
                 recalculateLayout();
                 return true;
@@ -570,6 +577,7 @@ public:
                              slider.trackBounds.size.y + 24.0f)
             );
             if (hitBox.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 slider.isDragging = true;
                 updateSliderValue(slider, mPos.x);
                 return true;
@@ -579,6 +587,7 @@ public:
         for (auto& d : dropdowns) {
             if (d.tab != currentTab) continue;
             if (d.bounds.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 if (d.isLanguageSelector) {
                     auto& langs = ConfigManager::config.availableLanguages;
                     if (!langs.empty()) {
@@ -605,6 +614,7 @@ public:
         for (auto& t : toggles) {
             if (t.tab != currentTab) continue;
             if (t.toggleBounds.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 if (t.targetValue) *t.targetValue = !(*t.targetValue);
                 return true;
             }
@@ -613,6 +623,7 @@ public:
         for (auto& b : actionButtons) {
             if (b.tab != currentTab) continue;
             if (b.bounds.contains(mPos)) {
+                if (onSFXCallback) onSFXCallback("click");
                 if (b.callback) b.callback();
                 return true;
             }
@@ -650,15 +661,27 @@ public:
         }
 
         for (auto& b : actionButtons) {
+            bool wasHovered = b.isHovered;
             b.isHovered = b.bounds.contains(mPos);
+            if (!wasHovered && b.isHovered && onSFXCallback) {
+                onSFXCallback("hover");
+            }
         }
 
         for (auto& t : toggles) {
+            bool wasHovered = t.isHovered;
             t.isHovered = t.toggleBounds.contains(mPos);
+            if (!wasHovered && t.isHovered && onSFXCallback) {
+                onSFXCallback("hover");
+            }
         }
 
         for (auto& d : dropdowns) {
+            bool wasHovered = d.isHovered;
             d.isHovered = d.bounds.contains(mPos);
+            if (!wasHovered && d.isHovered && onSFXCallback) {
+                onSFXCallback("hover");
+            }
         }
     }
 

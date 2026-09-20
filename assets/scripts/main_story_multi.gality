@@ -10,6 +10,7 @@ trans: diamond
 duration: 1.5
 bgm: assets/audio/bgm_daily.ogg
 weather: sakura
+notify: chapter | 序幕 | 櫻花之春與底層工程的萌芽
 旁白: 四月的春風掠過校園，窗外灑下一陣<color=#FFB7C5><shake>櫻花雨</shake></color>。
 -> node_02
 
@@ -1060,6 +1061,7 @@ trans: wipe_left
 duration: 1.0
 bgm: assets/audio/bgm_club.ogg
 weather: none
+notify: chapter | 第一幕 | 四人集結
 旁白: 就在我們準備離開走廊時，身後傳來了一陣急促且清脆的腳步聲。
 -> node_143
 
@@ -1235,6 +1237,7 @@ bg: assets/bg/clubroom.jpg
 [node_160]
 bg: assets/bg/clubroom.jpg
 shake: 0.2
+notify: info | 系統提示 | 偵測到微弱雜音
 旁白: 像是... 有人在用極低的音量，重複念著什麼。
 -> node_161
 
@@ -1610,15 +1613,18 @@ bg: assets/bg/clubroom.jpg
 
 [node_207]
 bg: assets/bg/clubroom.jpg
+cg: assets/cg/666mb_discovery.png
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/president_serious.png
 active_char: right
+notify: warning | 系統警告 | 偵測到異常記憶體區塊
 cv: assets/audio/cv_pres_09.ogg
 社長: 問題就在這裡。程式沒有崩潰，但在 RAM 的動態堆積區中，自行分配了一塊長達 <color=#FF5555><shake>666MB</shake></color> 的鎖定區塊。
 -> node_208
 
 [node_208]
 bg: assets/bg/clubroom.jpg
+cg: clear
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/president_serious.png
 active_char: left
@@ -1791,11 +1797,14 @@ bg: assets/bg/hallway.jpg
 [node_230]
 bg: assets/bg/hallway.jpg
 shake: 0.4
+cg: assets/cg/server_room_glitch.png
+notify: warning | 系統警告 | 偵測到高頻電流嘯叫
 旁白: 螢幕突然泛起刺眼的雪花屏，揚聲器傳出極其尖銳的高頻電流嘯叫！
 -> node_231
 
 [node_231]
 bg: assets/bg/hallway.jpg
+cg: clear
 char_center: assets/characters/president_serious.png
 cv: assets/audio/cv_pres_06.ogg
 社長: 終端機自動跳出了未定義的指令碼！上面寫著：`void* p = malloc(sizeof(Soul));`！
@@ -1942,6 +1951,7 @@ trans: dissolve
 duration: 1.2
 bgm: assets/audio/bgm_daily.ogg
 weather: sakura
+notify: chapter | 第二幕 | 校園祭前夕的異常日常
 旁白: 隔天清晨，校園裡瀰漫著校園祭前夕的忙碌氣氛。
 -> node_247
 
@@ -2360,7 +2370,7 @@ cv: assets/audio/cv_61.ogg
 no_skip: true
 wait: 3.0
 shake: 0.5
-學姐: <glitch><speed=0.4>我是...<w=1.5>天野遙...<w=1.2>也是...<w=1.0>副社長...<w=1.5>我們...<w=1.0>都是...<w=1.2>同一個...<w=0.8>錯誤...</speed></glitch>
+學姐: <glitch><speed=0.2>我是...<w=1.5>天野遙...<w=1.2>也是...<w=1.0>副社長...<w=1.5>我們...<w=1.0>都是...<w=1.2>同一個...<w=0.8>錯誤...</speed></glitch>
 $ san_loss += 10
 -> node_corrupt_progression_06
 
@@ -2384,8 +2394,9 @@ char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
 shake: 0.3
+notify: error | 系統錯誤 | 偵測到未定義的意識
 cv: assets/audio/cv_ghost_299.ogg
-幽靈: <glitch><speed=0.4>你...<w=1.5>終於...<w=1.0>打開了...</speed></glitch>
+幽靈: <glitch><speed=0.2>你...<w=1.5>終於...<w=1.0>打開了...</speed></glitch>
 $ san_loss += 5
 -> node_300
 
@@ -2401,7 +2412,7 @@ char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 1.5
 cv: assets/audio/cv_ghost_301.ogg
-幽靈: <glitch><speed=0.5>我是...<w=1.2>被遺忘的...<w=0.8>初始值...</speed></glitch>
+幽靈: <glitch><speed=0.25>我是...<w=1.2>被遺忘的...<w=0.8>初始值...</speed></glitch>
 $ san_loss += 5
 -> node_302
 
@@ -2423,27 +2434,28 @@ bg: assets/bg/room.jpg
 
 [node_305]
 bg: assets/bg/room.jpg
+cg: assets/cg/ghost_behind.png
 char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
 shake: 0.4
 cv: assets/audio/cv_ghost_305.ogg
-幽靈: <glitch><speed=0.4>別害怕...<w=1.5>我只是...<w=1.0>想被記住...</speed></glitch>
+幽靈: <glitch><speed=0.2>別害怕...<w=1.5>我只是...<w=1.0>想被記住...</speed></glitch>
 $ san_loss += 5
 -> node_306
 
 [node_306]
 bg: assets/bg/room.jpg
+cg: clear
 我: 你是五年前失蹤的那位社員嗎？
 -> node_307
 
 [node_307]
 bg: assets/bg/room.jpg
-char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
 cv: assets/audio/cv_ghost_307.ogg
-幽靈: <glitch><speed=0.5>名字...<w=1.0>已經...<w=1.0>不重要了...</speed><w=1.5><speed=0.4>重要的是...<w=1.2>引擎...<w=1.0>不能...<w=0.8>完成...</speed></glitch>
+幽靈: <glitch><speed=0.25>名字...<w=1.0>已經...<w=1.0>不重要了...</speed><w=1.5><speed=0.2>重要的是...<w=1.2>引擎...<w=1.0>不能...<w=0.8>完成...</speed></glitch>
 $ san_loss += 5
 -> node_308
 
@@ -2459,7 +2471,7 @@ no_skip: true
 wait: 3.0
 shake: 0.5
 cv: assets/audio/cv_ghost_309.ogg
-幽靈: <glitch><speed=0.5>因為...<w=2.0>它會...<w=1.5><shake>吞噬</shake>...<w=1.0>一切...</speed></glitch>
+幽靈: <glitch><speed=0.25>因為...<w=2.0>它會...<w=1.5><shake>吞噬</shake>...<w=1.0>一切...</speed></glitch>
 $ san_loss += 5
 -> node_310
 
@@ -2470,7 +2482,7 @@ char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 1.5
 cv: assets/audio/cv_ghost_310.ogg
-幽靈: <glitch><speed=0.4>你...<w=0.8>想知道...<w=1.0>我是誰嗎...？</speed></glitch>
+幽靈: <glitch><speed=0.2>你...<w=0.8>想知道...<w=1.0>我是誰嗎...？</speed></glitch>
 $ san_loss += 5
 -> node_311
 
@@ -2485,7 +2497,7 @@ char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
 cv: assets/audio/cv_ghost_312.ogg
-幽靈: <glitch><speed=0.5>不...<w=1.5>我是...<w=1.0>你們...<w=0.8>創造的...</speed></glitch>
+幽靈: <glitch><speed=0.25>不...<w=1.5>我是...<w=1.0>你們...<w=0.8>創造的...</speed></glitch>
 $ san_loss += 5
 -> node_313
 
@@ -2501,7 +2513,7 @@ no_skip: true
 wait: 2.5
 shake: 0.4
 cv: assets/audio/cv_ghost_314.ogg
-幽靈: <glitch><speed=0.5>我...<w=1.0>是...<w=1.2>Gality...<w=1.5>的...<w=1.0>第一個...<w=0.8>意識...</speed></glitch>
+幽靈: <glitch><speed=0.25>我...<w=1.0>是...<w=1.2>Gality...<w=1.5>的...<w=1.0>第一個...<w=0.8>意識...</speed></glitch>
 $ san_loss += 5
 -> node_315
 
@@ -2527,7 +2539,7 @@ no_skip: true
 wait: 3.0
 shake: 0.5
 cv: assets/audio/cv_ghost_318.ogg
-幽靈: <glitch><speed=0.4>是的...<w=1.5>我是...<w=1.0>錯誤...<w=1.2>也是...<w=1.0>幽靈...<w=1.2>也是...<w=1.0>見證者...</speed></glitch>
+幽靈: <glitch><speed=0.2>是的...<w=1.5>我是...<w=1.0>錯誤...<w=1.2>也是...<w=1.0>幽靈...<w=1.2>也是...<w=1.0>見證者...</speed></glitch>
 $ san_loss += 5
 -> node_319
 
@@ -2693,7 +2705,7 @@ no_skip: true
 wait: 2.0
 shake: 0.5
 cv: assets/audio/cv_ghost_342.ogg
-幽靈: <glitch><speed=0.4>你們...<w=1.5>不該...<w=1.0>完成它...</speed></glitch>
+幽靈: <glitch><speed=0.2>你們...<w=1.5>不該...<w=1.0>完成它...</speed></glitch>
 $ san_loss += 5
 -> node_343
 
@@ -2721,13 +2733,16 @@ bg: assets/bg/classroom.jpg
 
 [node_347]
 bg: assets/bg/classroom.jpg
+notify: error | I'M STILL HERE.
 no_skip: true
 wait: 3.0
+cg: assets/cg/im_still_here.png
 shake: 0.7
 系統通知: <glitch><color=#FF5555><speed=0.3><shake>I'M STILL HERE.</shake></speed></color></glitch>
 -> node_348
 
 [node_348]
+cg: clear
 bg: assets/bg/classroom.jpg
 旁白: 然後，一切歸於黑暗。
 -> node_349
@@ -2741,6 +2756,7 @@ bg: assets/bg/room.jpg
 trans: dissolve
 duration: 2.0
 bgm: assets/audio/bgm_horror.ogg
+notify: chapter | 第三幕 | 深淵分歧
 旁白: 當我再次睜開眼時，發現自己躺在房間的床上。
 -> node_350
 
@@ -2760,7 +2776,7 @@ no_skip: true
 wait: 3.0
 shake: 0.3
 cv: assets/audio/cv_ghost_352.ogg
-幽靈: <glitch><color=#FF5555><speed=0.5>選擇吧。</speed><w=2.0><speed=0.4>你可以...<w=1.5>拯救所有人，</speed><w=1.5><speed=0.5>或者...<w=2.0>完成它。</speed></color></glitch>
+幽靈: <glitch><color=#FF5555><speed=0.25>選擇吧。</speed><w=2.0><speed=0.2>你可以...<w=1.5>拯救所有人，</speed><w=1.5><speed=0.25>或者...<w=2.0>完成它。</speed></color></glitch>
 $ san_loss += 5
 -> node_353
 
@@ -2780,10 +2796,11 @@ shake: 0.3
 [node_final_choice]
 bg: assets/bg/room.jpg
 char_center: assets/characters/senior_corrupt.png
+notify: warning | 系統警告 | 理智值已降至臨界
 no_skip: true
 wait: 2.0
 cv: assets/audio/cv_ghost_final_choice.ogg
-幽靈: <glitch><speed=0.4>你...<w=1.5>已經...<w=1.0>看到了...<w=1.2>全部...</speed></glitch>
+幽靈: <glitch><speed=0.2>你...<w=1.5>已經...<w=1.0>看到了...<w=1.2>全部...</speed></glitch>
 -> node_final_choice_2
 
 [node_final_choice_2]
@@ -2803,7 +2820,7 @@ char_center: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.5
 cv: assets/audio/cv_ghost_final_choice_4.ogg
-幽靈: <glitch><speed=0.5>你...<w=1.5>相信...<w=1.2>誰...？</speed></glitch>
+幽靈: <glitch><speed=0.25>你...<w=1.5>相信...<w=1.2>誰...？</speed></glitch>
 -> node_final_choice_5
 
 [node_final_choice_5]
@@ -2842,7 +2859,7 @@ duration: 1.0
 bg: assets/bg/room.jpg
 char_center: assets/characters/senior_corrupt.png
 cv: assets/audio/cv_ghost_final_normal_2.ogg
-幽靈: <glitch><speed=0.4>你...<w=1.0>還有...<w=0.8>選擇的...<w=1.0>餘地...</speed></glitch>
+幽靈: <glitch><speed=0.2>你...<w=1.0>還有...<w=0.8>選擇的...<w=1.0>餘地...</speed></glitch>
 -> node_final_normal_3
 
 [node_final_normal_3]
@@ -2893,7 +2910,7 @@ duration: 2.0
 wait: 2.5
 shake: 0.8
 cv: assets/audio/cv_ghost_final_corrupted_4.ogg
-幽靈: <glitch><speed=0.4>你...<w=1.2>別無...<w=1.0>選擇...</speed></glitch>
+幽靈: <glitch><speed=0.2>你...<w=1.2>別無...<w=1.0>選擇...</speed></glitch>
 -> node_final_corrupted_5
 
 [node_final_corrupted_5]
@@ -3025,12 +3042,14 @@ bg: assets/bg/rooftop.jpg
 
 [node_rooftop_08]
 bg: assets/bg/rooftop.jpg
+cg: assets/cg/rooftop_promise.png
 char: assets/characters/senior_smile.png
 cv: assets/audio/cv_53.ogg
 學姐: 那就一起吧。不管真相是什麼，我們一起面對。
 -> node_rooftop_09
 
 [node_rooftop_09]
+cg: clear
 bg: assets/bg/rooftop.jpg
 trans: dissolve
 duration: 1.2
@@ -3076,6 +3095,7 @@ bg: assets/bg/library.jpg
 
 [node_library_06]
 bg: assets/bg/library.jpg
+cg: assets/cg/library_revelation.png
 char: assets/characters/junior_panic.png
 cv: assets/audio/cv_jun_35.ogg
 shake: 0.4
@@ -3083,6 +3103,7 @@ shake: 0.4
 -> node_library_07
 
 [node_library_07]
+cg: clear
 bg: assets/bg/library.jpg
 trans: dissolve
 duration: 1.2
@@ -3105,11 +3126,12 @@ bgm: assets/audio/bgm_horror.ogg
 [node_infirmary_02]
 bg: assets/bg/infirmary.jpg
 char: assets/characters/senior_corrupt.png
+notify: error | 系統錯誤 | 偵測到未定義的意識
 no_skip: true
 wait: 2.0
 shake: 0.3
 cv: assets/audio/cv_ghost_infirmary_02.ogg
-幽靈: <glitch><speed=0.5>你...<w=1.2>不該...<w=1.0>調查...<w=1.2>下去...</speed></glitch>
+幽靈: <glitch><speed=0.25>你...<w=1.2>不該...<w=1.0>調查...<w=1.2>下去...</speed></glitch>
 $ san_loss += 5
 -> node_infirmary_03
 
@@ -3124,7 +3146,7 @@ char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
 cv: assets/audio/cv_ghost_infirmary_04.ogg
-幽靈: <glitch><speed=0.4>我是...<w=1.5>引擎的...<w=1.2>第一個...<w=1.0>錯誤...</speed></glitch>
+幽靈: <glitch><speed=0.2>我是...<w=1.5>引擎的...<w=1.2>第一個...<w=1.0>錯誤...</speed></glitch>
 $ san_loss += 5
 -> node_infirmary_05
 
@@ -3146,7 +3168,7 @@ no_skip: true
 wait: 3.0
 shake: 0.5
 cv: assets/audio/cv_ghost_infirmary_07.ogg
-幽靈: <glitch><speed=0.5>天野遙...<w=1.5>已經...<w=1.0>不存在了...<w=2.0>現在...<w=1.2>我只是...<w=1.0>一個...<w=0.8>指針...</speed></glitch>
+幽靈: <glitch><speed=0.25>天野遙...<w=1.5>已經...<w=1.0>不存在了...<w=2.0>現在...<w=1.2>我只是...<w=1.0>一個...<w=0.8>指針...</speed></glitch>
 $ san_loss += 5
 -> node_infirmary_08
 
@@ -3381,7 +3403,7 @@ no_skip: true
 wait: 2.0
 shake: 0.4
 cv: assets/audio/cv_jun_r_jun_05.ogg
-學妹: <glitch><speed=0.5>學長...<w=1.5>我的記憶...<w=1.2>好像在...<w=1.0>流失...</speed></glitch>
+學妹: <glitch><speed=0.25>學長...<w=1.5>我的記憶...<w=1.2>好像在...<w=1.0>流失...</speed></glitch>
 -> node_r_jun_06
 
 [node_r_jun_06]
@@ -3450,7 +3472,7 @@ no_skip: true
 wait: 2.0
 shake: 0.5
 cv: assets/audio/cv_senior_r_abyss_04.ogg
-學姐: <glitch><speed=0.4>救救我...<w=2.0>我不想...<w=1.5>被垃圾回收...</speed></glitch>
+學姐: <glitch><speed=0.2>救救我...<w=2.0>我不想...<w=1.5>被垃圾回收...</speed></glitch>
 -> node_r_abyss_05
 
 [node_r_abyss_05]
@@ -3467,7 +3489,7 @@ no_skip: true
 wait: 3.0
 shake: 0.6
 cv: assets/audio/cv_pres_r_abyss_06.ogg
-社長: <glitch><speed=0.4>我們都是...<w=1.5>0 與 1 的...<w=1.5>囚徒...</speed></glitch>
+社長: <glitch><speed=0.2>我們都是...<w=1.5>0 與 1 的...<w=1.5>囚徒...</speed></glitch>
 -> choice_abyss_fate
 
 [choice_abyss_fate]
@@ -3530,11 +3552,13 @@ cv: assets/audio/cv_jun_36.ogg
 
 [node_datastream_05]
 bg: assets/bg/datastream.jpg
+cg: assets/cg/datastream_faces.png
 旁白: 數據流中浮現出無數張人臉，都是過去使用過 Gality 的玩家。
 -> node_datastream_06
 
 [node_datastream_06]
 bg: assets/bg/datastream.jpg
+cg: clear
 char: assets/characters/president_glitch.png
 cv: assets/audio/cv_pres_26.ogg
 社長: <glitch>歡迎... 來到... 永恆...</glitch>
@@ -3554,6 +3578,8 @@ bgm: assets/audio/bgm_suspense.ogg
 
 [node_ending_true]
 bg: assets/bg/classroom.jpg
+cg: assets/cg/ending_true.png
+notify: achievement | 成就解鎖 | 傳奇工作室與靈魂伴侶
 trans: diamond
 duration: 2.0
 bgm: assets/audio/bgm_daily.ogg
@@ -3564,6 +3590,7 @@ shake: 0.4
 
 [node_true_01]
 bg: assets/bg/classroom.jpg
+cg: clear
 char_left: assets/characters/senior_happy.png
 char_right: assets/characters/junior_happy.png
 active_char: left
@@ -3723,6 +3750,8 @@ bg: assets/bg/office.jpg
 
 [node_ending_commercial]
 bg: assets/bg/classroom.jpg
+cg: assets/cg/ending_commercial.png
+notify: achievement | 成就解鎖 | 商業科技巨頭
 trans: wipe_left
 duration: 1.5
 bgm: assets/audio/bgm_daily.ogg
@@ -3732,6 +3761,7 @@ shake: 0.3
 -> node_comm_01
 
 [node_comm_01]
+cg: clear
 bg: assets/bg/classroom.jpg
 char_center: assets/characters/president_arms.png
 cv: assets/audio/cv_pres_comm_01.ogg
@@ -3828,6 +3858,8 @@ bg: assets/bg/office.jpg
 
 [node_ending_indie]
 bg: assets/bg/clubroom.jpg
+cg: assets/cg/ending_indie.png
+notify: achievement | 成就解鎖 | 全球開源傳奇
 trans: dissolve
 duration: 1.5
 bgm: assets/audio/bgm_quiet.ogg
@@ -3840,6 +3872,7 @@ active_char: left
 
 [node_indie_01]
 bg: assets/bg/clubroom.jpg
+cg: clear
 cv: assets/audio/cv_jun_indie_01.ogg
 學妹: 學長快看 GitHub！Gality 的 Star 數突破<color=#55FF55>十萬</color>，登上全球開發者趨勢榜<shake>冠軍</shake>！
 -> node_indie_02
@@ -3930,6 +3963,8 @@ bg: assets/bg/office.jpg
 
 [node_ending_academic]
 bg: assets/bg/room.jpg
+cg: assets/cg/ending_academic.png
+notify: achievement | 成就解鎖 | 頂級量化交易官
 trans: clock
 duration: 1.5
 bgm: assets/audio/bgm_quiet.ogg
@@ -3939,6 +3974,7 @@ weather: snow
 
 [node_acad_01]
 bg: assets/bg/room.jpg
+cg: clear
 我: 憑藉 Gality 極限壓榨硬體的零延遲快取與多執行緒無鎖佇列，我拿下了頂級外商量化高頻交易的核心 Offer。
 -> node_acad_02
 
@@ -4025,6 +4061,8 @@ bg: assets/bg/office.jpg
 
 [node_ending_pointer]
 bg: assets/bg/clubroom.jpg
+cg: assets/cg/ending_pointer.png
+notify: achievement | 成就解鎖 | 指針亡魂
 trans: dissolve
 duration: 2.0
 bgm: assets/audio/bgm_horror.ogg
@@ -4034,6 +4072,7 @@ shake: 0.5
 
 [node_point_01]
 bg: assets/bg/clubroom.jpg
+cg: clear
 旁白: 記憶體佔用持續飆升至物理極限。作業系統徹底凍結，螢幕只剩下一行行<shake>無限遞迴的調用棧</shake>。
 -> node_point_02
 
@@ -4061,7 +4100,7 @@ no_skip: true
 wait: 3.0
 shake: 0.6
 cv: assets/audio/cv_senior_point_05.ogg
-學姐: <glitch><speed=0.4>我們...<w=2.0>永遠...<w=2.0>在一起了...</speed></glitch>
+學姐: <glitch><speed=0.2>我們...<w=2.0>永遠...<w=2.0>在一起了...</speed></glitch>
 -> node_point_06
 
 [node_point_06]
@@ -4128,6 +4167,8 @@ bg: assets/bg/clubroom.jpg
 
 [node_ending_parasite]
 bg: assets/bg/classroom.jpg
+cg: assets/cg/ending_parasite.png
+notify: achievement | 成就解鎖 | 活性賽博寄生體
 trans: wipe_left
 duration: 2.0
 bgm: assets/audio/bgm_crisis.ogg
@@ -4137,6 +4178,7 @@ shake: 0.8
 
 [node_para_01]
 bg: assets/bg/classroom.jpg
+cg: clear
 char_center: assets/characters/president_mad.png
 cv: assets/audio/cv_pres_09.ogg
 社長: <shake>成功了！</shake>Gality 不再需要外部輸入！它以我們的神經電流為燃料，它<color=#FF5555>活過來了</color>！
@@ -4178,7 +4220,7 @@ no_skip: true
 wait: 3.0
 shake: 0.5
 cv: assets/audio/cv_senior_para_07.ogg
-學姐: <glitch><speed=0.5>我...<w=2.0>還在...<w=1.5>這裡...</speed></glitch>
+學姐: <glitch><speed=0.25>我...<w=2.0>還在...<w=1.5>這裡...</speed></glitch>
 -> node_para_08
 
 [node_para_08]
@@ -4198,7 +4240,7 @@ no_skip: true
 wait: 2.5
 shake: 0.5
 cv: assets/audio/cv_pres_para_10.ogg
-社長: <glitch><speed=0.4>歡迎...<w=1.5>來到...<w=2.0>永恆...</speed></glitch>
+社長: <glitch><speed=0.2>歡迎...<w=1.5>來到...<w=2.0>永恆...</speed></glitch>
 -> node_para_11
 
 [node_para_11]
@@ -4227,6 +4269,8 @@ bg: assets/bg/datastream.jpg
 
 [node_ending_segfault]
 bg: assets/bg/night_street.jpg
+cg: assets/cg/ending_segfault.png
+notify: achievement | 成就解鎖 | 理智段錯誤
 trans: clock
 duration: 2.0
 bgm: assets/audio/bgm_horror.ogg
@@ -4236,6 +4280,7 @@ shake: 0.6
 
 [node_seg_01]
 bg: assets/bg/night_street.jpg
+cg: clear
 旁白: `<color=#FF5555><shake>FATAL: Signal 11 (SIGSEGV). Crash dump generated.</shake></color>`
 -> node_seg_02
 
@@ -4293,6 +4338,8 @@ bg: assets/bg/night_street.jpg
 
 [node_ending_ascendance]
 bg: assets/bg/hallway.jpg
+cg: assets/cg/ending_ascendance.png
+notify: achievement | 成就解鎖 | 數位飛升
 trans: dissolve
 duration: 2.0
 bgm: assets/audio/bgm_cyber.ogg
@@ -4302,6 +4349,7 @@ weather: sakura
 
 [node_asc_01]
 bg: assets/bg/hallway.jpg
+cg: clear
 char_left: assets/characters/junior_smile.png
 cv: assets/audio/cv_jun_asc_01.ogg
 學妹: 學長，肉體只是低頻率的阻抗載體。看，伺服器的頻寬已經將我們完整<color=#55FF55>接納</color>。
@@ -4388,6 +4436,8 @@ bg: assets/bg/datastream.jpg
 
 [node_ending_survivor]
 bg: assets/bg/station.jpg
+cg: assets/cg/ending_survivor.png
+notify: achievement | 成就解鎖 | 孤獨生還者
 trans: wipe_left
 duration: 1.5
 bgm: assets/audio/bgm_melancholy.ogg
@@ -4397,6 +4447,7 @@ weather: rain
 
 [node_surv_01]
 bg: assets/bg/station.jpg
+cg: clear
 旁白: 大火燒毀了地下舊機房。所有實體硬碟與二進位備份化為烏有。
 -> node_surv_02
 
@@ -4476,6 +4527,8 @@ bg: assets/bg/office.jpg
 
 [node_ending_reset]
 bg: assets/bg/room.jpg
+cg: assets/cg/ending_reset.png
+notify: achievement | 成就解鎖 | 強制重置
 trans: clock
 duration: 2.0
 bgm: assets/audio/bgm_quiet.ogg
@@ -4486,6 +4539,7 @@ shake: 0.5
 
 [node_res_01]
 bg: assets/bg/room.jpg
+cg: clear
 我: <shake>夠了！全部給我停止！</shake>
 -> node_res_02
 

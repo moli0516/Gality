@@ -44,9 +44,15 @@ public:
     std::string text;
 
     std::string bg;
+    std::string cg;
     std::string bgm;
     std::string cv;
     std::string bgImagePath;
+    std::string cgImagePath;
+        // ⚠️ 新增：通知
+    std::string notifyType;
+    std::string notifyTitle;
+    std::string notifySubtitle;
     std::string bgmPath;
     std::string voicePath;
     std::string characterSpritePath;

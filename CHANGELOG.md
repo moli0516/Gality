@@ -5,11 +5,10 @@ All notable changes to Gality Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
-### Planned
+### Plannedg
 
-- **CG System** — gallery, viewer, unlock tracking
 - **Character layered parts** — blink, mouth, expression controllers
 - **AI toolchain integration** — translation (DeepL), TTS (Azure), image (SD), dialogue (GPT-4)
 - **WebAssembly build** — pending SFML Emscripten support
@@ -17,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **itch.io release** — demo story distribution
 - **Steam release preparation** — SDK integration, achievements, cloud saves
 - **FX registry** — user-defined C++ `.hpp` modules
+- **Notification system** — additional types (achievement banner, tip popup)
 
-## [0.3.1] - 2026-09-19
+## [0.3.1]https://github.com/moli0516/Gality/compare/v0.3.0...v0.3.1 - 2026-09-19
 
 ### Added — Performance & Diagnostics
 
@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - No cache evictions during normal play
 - **Benchmark results** (Windows 11, MSVC 2022, Release, VSync OFF):
 
+
   | # | Test               | Avg FPS | Min FPS | P99 (ms) | Memory (MB) |
   | - | ------------------ | ------- | ------- | -------- | ----------- |
   | 1 | `baseline_static`  | 59.89   | 55.50   | 18.09    | 3.52        |
@@ -113,8 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | 7 | `weather_sakura`   | 59.42   | 58.79   | 17.71    | 25.45       |
   | 8 | `weather_rain`     | 59.41   | 58.96   | 17.31    | 25.45       |
   | 9 | `long_text`        | 59.54   | 58.79   | 17.58    | 25.45       |
-
 - **Bottleneck analysis**:
+
   - Weather system: ~0.5 FPS cost (particle updates + draws)
   - Cold start: `baseline_static` Min FPS 55.50 (first frame after shader compile)
   - No CPU or GPU bottleneck in normal gameplay
@@ -128,7 +129,144 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Test suite descriptions
   - Week 1 summary section
 
-## [0.3.0] - 2026-09-17
+## [0.4.0] - 2026-09-21
+
+### Added — CG System
+
+- **CG overlay layer** — `LayerRenderer` now supports full-screen CG above characters
+  - `setCG()` / `setCG(path, windowSize)` / `getCurrentCG()` / `hasCG()`
+  - `cg: clear` and `cg: none` to remove CG
+  - CG persists across nodes until explicitly cleared
+- **DSL attribute** — `cg:` in `.gality` nodes
+  - `gality_compiler.py` parses `cg` attribute
+  - `StoryNode.cgImagePath` field
+  - `ScriptLoader` reads `cg` to `cgImagePath`
+- **Unlock tracking** — `cg_unlocked_<path>` written to `Blackboard`
+- **Save/load integration** — `SaveSnapshot.cgImagePath`
+  - `SaveManager` serializes and deserializes CG state
+  - `StoryExecutor::updatePresentationState()` accepts `cg` parameter
+  - `performRollback()` restores CG state
+- **17 CG assets** — 7 scene CGs + 10 ending CGs
+  - 666MB memory block, server room glitch, ghost behind, I'M STILL HERE
+  - Library revelation, rooftop promise, datastream faces
+  - 10 ending CGs (true, commercial, indie, academic, pointer, parasite, segfault, ascendance, survivor, reset)
+
+### Added — Gallery UI
+
+- **`GalleryUI`** — full CG gallery system
+  - 5-column grid layout with 320×180 thumbnails
+  - Full-screen viewer with `contain` scaling
+  - Left / Right navigation between unlocked CGs
+  - Mouse wheel + Up/Down key scrolling
+  - Bottom fade mask + right-side scrollbar
+  - Hover highlight + title display
+  - ESC returns to grid, ESC again closes
+- **`GalleryProgress`** — global persistent unlock tracking
+  - `saves/gallery_progress.json` — independent of save slots
+  - `GalleryProgress::unlock(key)` returns `bool` to distinguish new unlocks
+  - `GalleryProgress::isUnlocked(key)` for lookup
+  - Auto-saves on unlock
+- **`gallery.json`** — data-driven CG list
+  - `entries[]` with `path`, `title`, `unlockKey`
+  - Auto-generates `unlockKey` if not provided
+- **Title menu integration**
+  - New `GALLERY` button
+  - `SETTINGS` / `EXIT` now side-by-side
+  - Adjusted button positions to avoid overlap
+
+### Added — SFX System
+
+- **`SoundRegistry`** — data-driven UI sound configuration
+  - `assets/config/ui_sounds.json`
+  - `enabled` global switch
+  - `globalVolume` multiplier
+  - Per-sound `path` and `volume`
+- **`AudioManager::playSFX(key)`** — play by logical name
+  - LRU cache for sound buffers (capacity 50)
+  - Concurrent sound limit (8)
+  - Auto-cleanup of stopped sounds
+- **8 sound events**
+  - `click`, `hover`, `transition`, `save`, `load`
+  - `cg_unlock`, `choice`, `error`
+- **SFX callbacks wired to all UI**
+  - `DialogueBox` — button click, button hover
+  - `TitleMenu` — button click, button hover
+  - `SettingsUI` — tab, slider, dropdown, toggle, action button, confirm
+  - `SaveLoadUI` — slot click, slot hover, empty slot error
+  - `GalleryUI` — thumbnail click, viewer navigation, empty unlock error, hover
+  - `TransitionSystem` — transition start
+
+### Added — Notification System
+
+- **`NotificationUI`** — data-driven notification system
+  - Corner cards (info / success / warning / error)
+  - Full-screen chapter cards
+  - Slide-in / slide-out animations
+  - Auto-queue (max 3 concurrent)
+- **5 notification types**
+  - `info` — blue accent
+  - `success` — green accent
+  - `warning` — yellow accent
+  - `error` — red accent
+  - `chapter` — gold, full-screen
+- **Data-driven style** — all parameters from `ui_theme.json`
+  - `corner` — width, height, padding, margins, accent width, font sizes, offsets, colors
+  - `chapter` — overlay color, font sizes, title/subtitle colors, line width/height/offset/color
+  - `sound` — per-type SFX key mapping
+  - `timing` — maxActive, slideDuration, infoDuration, chapterDuration
+- **DSL attribute** — `notify: <type> | <title> | <subtitle>`
+  - `gality_compiler.py` parses `notify` attribute
+  - `StoryNode` extended with `notifyType`, `notifyTitle`, `notifySubtitle`
+  - `ScriptLoader` parses `|`-separated notify string
+- **Auto CG unlock notification** — fires on first unlock
+  - Uses `GalleryUI::getTitleForPath()` for CG title lookup
+- **4 chapter cards** — 序幕 / 第一幕 / 第二幕 / 第三幕
+- **7 story notifications** — info / warning / error at key narrative moments
+- **10 ending achievements** — one per ending
+
+### Added — Title Menu BGM Continuity
+
+- **`TitleMenu::setVisible(show, keepBGM)`** — optional parameter
+  - Gallery opens with `keepBGM = true`, so title BGM continues
+  - Closing gallery returns to title without restarting BGM
+
+### Changed
+
+- **Gallery grid** — 4 columns → **5 columns**
+  - `gridStartX` 100 → 80
+  - Utilizes full screen width
+- **`GalleryUI::handleKeyPressed()`** — added Up / Down scrolling in grid mode
+- **`GalleryUI::handleMouseMove()`** — hover only triggers SFX on state change
+- **`GalleryUI::handleMouseClick()`** — sets `selectedIndex` on unlock
+- **`StoryNode`** — added `cgImagePath`, `notifyType`, `notifyTitle`, `notifySubtitle`
+- **`SaveSnapshot`** — added `cgImagePath`
+- **`StoryExecutor::updatePresentationState()`** — added `cg` parameter
+- **`UITheme`** — added `NotificationStyle` with 4 sub-structs
+
+### Fixed
+
+- **`GalleryProgress`** — unlock state no longer depends on save slots
+  - Previously required loading a save to see unlocked CGs
+  - Now persisted in `saves/gallery_progress.json`
+- **Gallery left/right navigation** — was empty placeholder, now functional
+- **Gallery bottom clipping** — added fade mask + scrollbar
+- **Gallery `getEntryIndexAt()`** — now accounts for `scrollOffset`
+
+### Performance
+
+- **SFX cache** — LRU, capacity 50, size estimator registered
+- **Notification** — max 3 concurrent, auto-cleanup
+- **Gallery thumbnails** — lazy-loaded, cached after first display
+- **Gallery full texture** — released when closing viewer
+
+### Documentation
+
+- **CHANGELOG.md** — added 0.4.0 section
+- **`ui_theme.json`** — added `notification` block with all style parameters
+- **`ui_sounds.json`** — new file documenting all SFX keys
+- **`gallery.json`** — new file listing all 17 CG entries
+
+## [0.3.0]https://github.com/moli0516/Gality/compare/v0.2.0...v0.3.0 - 2026-09-17
 
 ### Added — Text Effects System
 
@@ -207,7 +345,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Architecture documentation
 - Performance tuning guide
 
-## [0.2.0] - 2026-09-15
+## [0.2.0]https://github.com/moli0516/Gality/compare/v0.1.0...v0.2.0 - 2026-09-15
 
 ### Added — Core Engine
 
@@ -245,7 +383,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Multiple `AudioManager` crossfade fixes
 - Configuration persistence
 
-## [0.1.0] - 2026-09-14
+## [0.1.0]https://github.com/moli0516/Gality/releases/tag/v0.1.0 - 2026-09-14
 
 ### Added — Initial Release
 
@@ -269,7 +407,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CMake 3.20+ build configuration
 - GitHub repository initialized
 
-[Unreleased]: https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/moli0516/Gality/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/moli0516/Gality/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/moli0516/Gality/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/moli0516/Gality/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/moli0516/Gality/compare/v0.1.0...v0.2.0

@@ -6,7 +6,9 @@
 #include <iostream>
 #include <cstdint>     
 #include <vector>
+#include <algorithm>
 #include "LRUCache.hpp"
+#include "SoundRegistry.hpp"
 #include "Easing.hpp"
 #include "ConfigManager.hpp"
 #include "AssetPack.hpp"
@@ -25,6 +27,9 @@ private:
 
     // ⚠️ Voice Cache：從 20 提高到 500
     LRUCache<std::string, std::shared_ptr<sf::SoundBuffer>> voiceCache;
+    LRUCache<std::string, std::shared_ptr<sf::SoundBuffer>> sfxCache;
+    std::vector<std::unique_ptr<sf::Sound>> activeSounds;
+    static constexpr size_t MAX_CONCURRENT_SOUNDS = 8;
 
     bool isCrossfading = false;
     float fadeTimer = 0.0f;
@@ -49,14 +54,21 @@ private:
     }
 
 public:
-    AudioManager() : voiceCache(500) {
-        // ⚠️ 設定 Voice Cache 的記憶體估算器
+    AudioManager() : voiceCache(500), sfxCache(50) {
+        // voiceCache 的 sizeEstimator（既有）
         voiceCache.setSizeEstimator([](const std::shared_ptr<sf::SoundBuffer>& buf) -> size_t {
             if (!buf) return 0;
-            // SFML SoundBuffer: sampleCount × channelCount × 2 bytes (Int16)
             return static_cast<size_t>(buf->getSampleCount()) *
-                   static_cast<size_t>(buf->getChannelCount()) *
-                   sizeof(std::int16_t);
+                static_cast<size_t>(buf->getChannelCount()) *
+                sizeof(std::int16_t);
+        });
+
+        // ⚠️ 新增：sfxCache 的 sizeEstimator
+        sfxCache.setSizeEstimator([](const std::shared_ptr<sf::SoundBuffer>& buf) -> size_t {
+            if (!buf) return 0;
+            return static_cast<size_t>(buf->getSampleCount()) *
+                static_cast<size_t>(buf->getChannelCount()) *
+                sizeof(std::int16_t);
         });
     }
 
@@ -235,6 +247,66 @@ public:
         voiceSound->setPosition(sf::Vector3f(posX, 0.0f, 0.0f));
         voiceSound->setRelativeToListener(true);
         voiceSound->play();
+    }
+
+    // 用「邏輯名稱」播放（從 SoundRegistry 查路徑）
+    void playSFX(const std::string& key) {
+        // 1. 檢查是否啟用
+        if (!SoundRegistry::instance().isEnabled()) return;
+
+        // 2. 從 Registry 查路徑
+        const auto* entry = SoundRegistry::instance().find(key);
+        if (!entry) {
+            std::cerr << "[AudioManager] Unknown SFX key: " << key << std::endl;
+            return;
+        }
+
+        // 3. 從快取或磁碟載入緩衝
+        std::shared_ptr<sf::SoundBuffer> buffer;
+        if (sfxCache.contains(entry->path)) {
+            buffer = sfxCache.get(entry->path);
+        } else {
+            buffer = std::make_shared<sf::SoundBuffer>();
+            std::vector<std::uint8_t> bytes;
+
+            bool loaded = false;
+            if (AssetPack::readFileFromPak(entry->path, bytes, "data.pak") && !bytes.empty()) {
+                loaded = buffer->loadFromMemory(bytes.data(), bytes.size());
+            } else {
+                loaded = buffer->loadFromFile(entry->path);
+            }
+
+            if (!loaded) {
+                std::cerr << "[AudioManager] Failed to load SFX: " << entry->path << std::endl;
+                return;
+            }
+            sfxCache.put(entry->path, buffer);
+        }
+
+        // 4. 清理已停止的 sound 物件
+        activeSounds.erase(
+            std::remove_if(activeSounds.begin(), activeSounds.end(),
+                [](const std::unique_ptr<sf::Sound>& s) {
+                    return s->getStatus() == sf::Sound::Status::Stopped;
+                }),
+            activeSounds.end()
+        );
+
+        // 5. 限制同時播放數量
+        if (activeSounds.size() >= MAX_CONCURRENT_SOUNDS) {
+            activeSounds.erase(activeSounds.begin());
+        }
+
+        // 6. 播放
+        auto sound = std::make_unique<sf::Sound>(*buffer);
+        float finalVolume = 100.0f
+            * entry->volume
+            * SoundRegistry::instance().getGlobalVolume()
+            * (ConfigManager::config.sfxVolume / 100.0f)
+            * (ConfigManager::config.masterVolume / 100.0f);
+        sound->setVolume(finalVolume);
+        sound->play();
+        activeSounds.push_back(std::move(sound));
     }
 
     void stopVoice() {

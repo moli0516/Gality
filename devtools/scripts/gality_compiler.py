@@ -55,6 +55,8 @@ class GalityCompiler:
                     "speaker": "",
                     "text": "",
                     "bg": "",
+                    "cg": "",
+                    "notify": "",
                     "bgm": "",
                     "cv": "",
                     "weather": "none",
@@ -121,7 +123,7 @@ class GalityCompiler:
             # 7. 解析單行屬性 key: value
             # 嚴格匹配白名單屬性，避免把角色名冒號誤判為屬性
             attr_match = re.match(
-                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|no_skip|wait)\s*[:=]\s*(.*)$',
+                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|cg|notify|no_skip|wait)\s*[:=]\s*(.*)$',
                 line
             )
             if attr_match:
@@ -130,6 +132,10 @@ class GalityCompiler:
 
                 if key == "bg":
                     current_node["bg"] = val
+                elif key == "cg":
+                    current_node["cg"] = val
+                elif key == "notify":
+                    current_node["notify"] = val
                 elif key == "bgm":
                     current_node["bgm"] = val
                 elif key == "cv":

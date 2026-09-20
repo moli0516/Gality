@@ -84,6 +84,7 @@ public:
             node->speaker = item.value("speaker", "");
             node->text = item.value("text", "");
             node->bg = item.value("bg", "");
+            node->cg = item.value("cg", ""); 
             node->bgm = item.value("bgm", "");
             node->cv = item.value("cv", "");
             node->weather = item.value("weather", "none");
@@ -115,6 +116,7 @@ public:
             }
 
             node->bgImagePath = node->bg;
+            node->cgImagePath = node->cg;
             node->bgmPath = node->bgm;
             node->voicePath = node->cv;
 
@@ -124,6 +126,34 @@ public:
 
             node->noSkip = item.value("no_skip", false);
             node->noSkipWait = item.value("wait", 0.0f);
+            // ⚠️ 解析 notify
+            std::string notifyStr = item.value("notify", "");
+            if (!notifyStr.empty()) {
+                auto trim = [](std::string& s) {
+                    size_t start = s.find_first_not_of(" \t");
+                    size_t end = s.find_last_not_of(" \t");
+                    if (start == std::string::npos) s.clear();
+                    else s = s.substr(start, end - start + 1);
+                };
+
+                size_t p1 = notifyStr.find('|');
+                size_t p2 = notifyStr.find('|', p1 + 1);
+
+                if (p1 != std::string::npos) {
+                    node->notifyType = notifyStr.substr(0, p1);
+                    trim(node->notifyType);
+
+                    if (p2 != std::string::npos) {
+                        node->notifyTitle = notifyStr.substr(p1 + 1, p2 - p1 - 1);
+                        node->notifySubtitle = notifyStr.substr(p2 + 1);
+                        trim(node->notifyTitle);
+                        trim(node->notifySubtitle);
+                    } else {
+                        node->notifyTitle = notifyStr.substr(p1 + 1);
+                        trim(node->notifyTitle);
+                    }
+                }
+            }
 
             if (item.contains("choices") && item["choices"].is_array()) {
                 for (const auto& ch : item["choices"]) {

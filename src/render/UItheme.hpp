@@ -136,6 +136,66 @@ struct ChoiceUIStyle {
     NineSliceConfig hoverImage;
 };
 
+struct NotificationCornerStyle {
+    float width = 360.0f;
+    float height = 70.0f;
+    float heightWithSubtitle = 95.0f;
+    float padding = 20.0f;
+    float marginX = 40.0f;
+    float marginY = 40.0f;
+    float accentWidth = 4.0f;
+
+    unsigned int titleFontSize = 18;
+    unsigned int subtitleFontSize = 14;
+    float titleOffsetX = 20.0f;
+    float titleOffsetY = 12.0f;
+    float subtitleOffsetX = 20.0f;
+    float subtitleOffsetY = 42.0f;
+
+    sf::Color bgColor{15, 18, 24, 240};
+    sf::Color titleColor{255, 255, 255, 255};
+    sf::Color subtitleColor{180, 185, 200, 255};
+
+    sf::Color infoAccentColor{100, 149, 237, 255};
+    sf::Color successAccentColor{80, 220, 120, 255};
+    sf::Color warningAccentColor{255, 200, 80, 255};
+    sf::Color errorAccentColor{240, 80, 80, 255};
+};
+
+struct NotificationChapterStyle {
+    sf::Color overlayColor{0, 0, 0, 180};
+    unsigned int titleFontSize = 56;
+    unsigned int subtitleFontSize = 28;
+    sf::Color titleColor{255, 215, 0, 255};
+    sf::Color subtitleColor{220, 225, 235, 255};
+    float titleCenterY = 0.4f;
+    float subtitleOffsetY = 80.0f;
+    float lineWidth = 400.0f;
+    float lineHeight = 2.0f;
+    float lineOffsetY = -30.0f;
+    sf::Color lineColor{255, 215, 0, 200};
+};
+
+struct NotificationSoundStyle {
+    std::string info = "click";
+    std::string success = "cg_unlock";
+    std::string warning = "click";
+    std::string error = "error";
+    std::string chapter = "transition";
+};
+
+struct NotificationStyle {
+    bool enabled = true;
+    int maxActive = 3;
+    float slideDuration = 0.3f;
+    float infoDuration = 3.0f;
+    float chapterDuration = 3.5f;
+
+    NotificationCornerStyle corner;
+    NotificationChapterStyle chapter;
+    NotificationSoundStyle sound;
+};
+
 // ============================================================================
 // UITheme
 // ============================================================================
@@ -228,6 +288,7 @@ public:
     DialogueBoxStyle dialogueStyle;
     ChoiceUIStyle choiceStyle;
     DialogueButtonsStyle dialogueButtonsStyle;
+    NotificationStyle notificationStyle;
     CharacterScalingStyle characterScaling;
     FontConfig fonts;
 
@@ -257,6 +318,73 @@ public:
                     for (auto& [key, val] : f["available"].items()) {
                         fonts.available[key] = val.get<std::string>();
                     }
+                }
+            }
+            if (j.contains("notification")) {
+                const auto& n = j["notification"];
+
+                notificationStyle.enabled = n.value("enabled", true);
+                notificationStyle.maxActive = n.value("maxActive", 3);
+                notificationStyle.slideDuration = n.value("slideDuration", 0.3f);
+                notificationStyle.infoDuration = n.value("infoDuration", 3.0f);
+                notificationStyle.chapterDuration = n.value("chapterDuration", 3.5f);
+
+                // corner
+                if (n.contains("corner")) {
+                    const auto& c = n["corner"];
+                    auto& cs = notificationStyle.corner;
+
+                    cs.width = c.value("width", 360.0f);
+                    cs.height = c.value("height", 70.0f);
+                    cs.heightWithSubtitle = c.value("heightWithSubtitle", 95.0f);
+                    cs.padding = c.value("padding", 20.0f);
+                    cs.marginX = c.value("marginX", 40.0f);
+                    cs.marginY = c.value("marginY", 40.0f);
+                    cs.accentWidth = c.value("accentWidth", 4.0f);
+
+                    cs.titleFontSize = c.value("titleFontSize", 18);
+                    cs.subtitleFontSize = c.value("subtitleFontSize", 14);
+                    cs.titleOffsetX = c.value("titleOffsetX", 20.0f);
+                    cs.titleOffsetY = c.value("titleOffsetY", 12.0f);
+                    cs.subtitleOffsetX = c.value("subtitleOffsetX", 20.0f);
+                    cs.subtitleOffsetY = c.value("subtitleOffsetY", 42.0f);
+
+                    if (c.contains("bgColor")) cs.bgColor = parseColor(c["bgColor"]);
+                    if (c.contains("titleColor")) cs.titleColor = parseColor(c["titleColor"]);
+                    if (c.contains("subtitleColor")) cs.subtitleColor = parseColor(c["subtitleColor"]);
+                    if (c.contains("infoAccentColor")) cs.infoAccentColor = parseColor(c["infoAccentColor"]);
+                    if (c.contains("successAccentColor")) cs.successAccentColor = parseColor(c["successAccentColor"]);
+                    if (c.contains("warningAccentColor")) cs.warningAccentColor = parseColor(c["warningAccentColor"]);
+                    if (c.contains("errorAccentColor")) cs.errorAccentColor = parseColor(c["errorAccentColor"]);
+                }
+
+                // chapter
+                if (n.contains("chapter")) {
+                    const auto& ch = n["chapter"];
+                    auto& chs = notificationStyle.chapter;
+
+                    if (ch.contains("overlayColor")) chs.overlayColor = parseColor(ch["overlayColor"]);
+                    chs.titleFontSize = ch.value("titleFontSize", 56);
+                    chs.subtitleFontSize = ch.value("subtitleFontSize", 28);
+                    if (ch.contains("titleColor")) chs.titleColor = parseColor(ch["titleColor"]);
+                    if (ch.contains("subtitleColor")) chs.subtitleColor = parseColor(ch["subtitleColor"]);
+                    chs.titleCenterY = ch.value("titleCenterY", 0.4f);
+                    chs.subtitleOffsetY = ch.value("subtitleOffsetY", 80.0f);
+                    chs.lineWidth = ch.value("lineWidth", 400.0f);
+                    chs.lineHeight = ch.value("lineHeight", 2.0f);
+                    chs.lineOffsetY = ch.value("lineOffsetY", -30.0f);
+                    if (ch.contains("lineColor")) chs.lineColor = parseColor(ch["lineColor"]);
+                }
+
+                // sound
+                if (n.contains("sound")) {
+                    const auto& s = n["sound"];
+                    auto& ss = notificationStyle.sound;
+                    ss.info = s.value("info", "click");
+                    ss.success = s.value("success", "cg_unlock");
+                    ss.warning = s.value("warning", "click");
+                    ss.error = s.value("error", "error");
+                    ss.chapter = s.value("chapter", "transition");
                 }
             }
 
