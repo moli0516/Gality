@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <cmath>
+#include "../core/FontManager.hpp"
 #include "../core/Blackboard.hpp"
 #include "../core/AssetPack.hpp"
 #include "../story/StoryExecutor.hpp"
@@ -29,10 +30,8 @@ public:
 
 private:
     bool isVisible = false;
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
     bool hasFont = false;
-
-    std::vector<std::uint8_t> fontDataBuffer;
 
     // ⚠️ 離屏緩衝區（用於 Diagnostics 文字裁剪）
     sf::RenderTexture diagBuffer;
@@ -131,6 +130,8 @@ private:
     }
 
     void drawTabButtons(sf::RenderTarget& target) {
+        if (!fontPtr) return;
+
         for (const auto& btn : tabButtons) {
             sf::RectangleShape tabShape(btn.bounds.size);
             tabShape.setPosition(btn.bounds.position);
@@ -140,7 +141,7 @@ private:
             tabShape.setOutlineColor(isActive ? sf::Color(100, 149, 237) : sf::Color(60, 65, 80));
             target.draw(tabShape);
 
-            sf::Text tabText(font);
+            sf::Text tabText(*fontPtr);
             tabText.setString(sf::String::fromUtf8(btn.name.begin(), btn.name.end()));
             tabText.setCharacterSize(14);
             tabText.setFillColor(isActive ? sf::Color::White : sf::Color(180, 185, 200));
@@ -152,21 +153,16 @@ private:
 public:
     DebugOverlay() = default;
 
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            if (font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size())) {
-                hasFont = true;
-                updateLayout(sf::Vector2u(1280, 720));
-                return true;
-            }
-        } else if (font.openFromFile(fontPath)) {
-            hasFont = true;
-            updateLayout(sf::Vector2u(1280, 720));
-            return true;
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
+
+        if (!hasFont) {
+            std::cerr << "[DebugOverlay] Failed to get font from FontManager!" << std::endl;
+        } else {
+            updateLayout(sf::Vector2u(1920, 1080));
         }
-        hasFont = false;
-        return false;
+        return hasFont;
     }
 
     void toggle() {
@@ -379,7 +375,7 @@ public:
               const std::unordered_map<std::string, std::shared_ptr<StoryNode>>& nodeIndexMap,
               float fps)
     {
-        if (!isVisible || !hasFont) return;
+        if (!isVisible || !hasFont || !fontPtr) return;
 
         // ===== 面板背景與邊框 =====
         target.draw(panelBg);
@@ -404,7 +400,7 @@ public:
             cachedBbRows.clear();
             const auto& intFlags = blackboard.getAllInts();
 
-            sf::Text editLabel(font);
+            sf::Text editLabel(*fontPtr);
             editLabel.setCharacterSize(14);
             editLabel.setFillColor(sf::Color(255, 215, 0));
             std::string editHead = "Active Variable: [" + (editingVarKey.empty() ? "None Selected" : editingVarKey) + "]";
@@ -422,7 +418,7 @@ public:
             target.draw(inputBox);
 
             std::string displayInput = inputBuffer + (isInputActive ? "_" : "");
-            sf::Text inputText(font);
+            sf::Text inputText(*fontPtr);
             inputText.setCharacterSize(14);
             inputText.setFillColor(sf::Color::White);
             inputText.setString(sf::String::fromUtf8(displayInput.begin(), displayInput.end()));
@@ -437,7 +433,7 @@ public:
             applyBtn.setOutlineColor(sf::Color(100, 149, 237));
             target.draw(applyBtn);
 
-            sf::Text applyText(font);
+            sf::Text applyText(*fontPtr);
             applyText.setCharacterSize(13);
             applyText.setFillColor(sf::Color::White);
             applyText.setString("SET");
@@ -445,7 +441,7 @@ public:
             target.draw(applyText);
 
             float listStartY = boxY + 36.0f;
-            sf::Text listHeader(font);
+            sf::Text listHeader(*fontPtr);
             listHeader.setCharacterSize(13);
             listHeader.setFillColor(sf::Color(160, 170, 185));
             listHeader.setString("Click any row below to load into editor:");
@@ -473,7 +469,7 @@ public:
                         target.draw(selBg);
                     }
 
-                    sf::Text rowText(font);
+                    sf::Text rowText(*fontPtr);
                     rowText.setCharacterSize(14);
                     rowText.setFillColor(isSelected ? sf::Color(255, 215, 0) : sf::Color(215, 220, 235));
                     std::string line = (isSelected ? " > " : "   ") + key + " = " + std::to_string(val);
@@ -497,7 +493,7 @@ public:
                 return a.first < b.first;
             });
 
-            sf::Text header(font);
+            sf::Text header(*fontPtr);
             header.setCharacterSize(14);
             header.setFillColor(sf::Color(255, 215, 0));
             std::ostringstream ss;
@@ -533,7 +529,7 @@ public:
                         target.draw(highlight);
                     }
 
-                    sf::Text rowText(font);
+                    sf::Text rowText(*fontPtr);
                     rowText.setCharacterSize(13);
                     if (isPlaying) rowText.setFillColor(sf::Color(120, 240, 140));
                     else if (isCursor) rowText.setFillColor(sf::Color(255, 255, 255));
@@ -628,7 +624,7 @@ public:
             }
 
             // ⚠️ 準備文字
-            sf::Text diagText(font);
+            sf::Text diagText(*fontPtr);
             diagText.setCharacterSize(14);
             diagText.setFillColor(sf::Color(220, 225, 235));
             diagText.setString(sf::String::fromUtf8(diagStr.begin(), diagStr.end()));
@@ -679,7 +675,7 @@ public:
             float cursorY = rowY - scrollOffset;
             for (const auto& logMsg : logHistory) {
                 if (cursorY + 22.0f >= rowY && cursorY <= panelBottom - 15.0f) {
-                    sf::Text text(font);
+                    sf::Text text(*fontPtr);
                     text.setCharacterSize(13);
                     text.setFillColor(sf::Color(160, 205, 245));
                     text.setString(sf::String::fromUtf8(logMsg.begin(), logMsg.end()));

@@ -6,8 +6,10 @@
 #include <sstream>
 #include <iomanip>
 #include <filesystem>
+#include <memory>
 #include "../core/SaveManager.hpp"
 #include "../core/AssetPack.hpp"
+#include "../core/FontManager.hpp"
 
 namespace fs = std::filesystem;
 
@@ -22,28 +24,24 @@ struct SlotCard {
     bool hasData = false;
     bool isHovered = false;
 
-    sf::Text titleText;
-    sf::Text infoText;
+    std::unique_ptr<sf::Text> titleText;
+    std::unique_ptr<sf::Text> infoText;
 
-    explicit SlotCard(int idx, const sf::Font& f) 
-        : slotIndex(idx), titleText(f), infoText(f) {}
+    SlotCard() = default;
 };
 
 class SaveLoadUI {
 private:
     bool visible = false;
     SaveLoadMode currentMode = SaveLoadMode::Save;
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
     bool hasFont = false;
-
-    std::vector<std::uint8_t> fontDataBuffer;
 
     sf::RectangleShape backgroundDim;
     sf::RectangleShape panel;
     sf::RectangleShape panelBorder;
-    sf::Text headerTitle;
+    std::unique_ptr<sf::Text> headerTitle;
     std::function<void(const std::string&)> onSFXCallback;
-
 
     std::vector<SlotCard> slots;
     const int maxSlots = 6;
@@ -55,7 +53,27 @@ private:
         if (slots.size() != static_cast<size_t>(maxSlots)) {
             slots.clear();
             for (int i = 1; i <= maxSlots; ++i) {
-                slots.emplace_back(i, font);
+                SlotCard slot;
+                slot.slotIndex = i;
+
+                if (hasFont && fontPtr) {
+                    slot.titleText = std::make_unique<sf::Text>(*fontPtr);
+                    slot.infoText = std::make_unique<sf::Text>(*fontPtr);
+                }
+
+                slots.push_back(std::move(slot));
+            }
+        } else {
+            // 確保所有 slot 都有 text（如果 hasFont 改變了）
+            for (auto& slot : slots) {
+                if (hasFont && fontPtr) {
+                    if (!slot.titleText) {
+                        slot.titleText = std::make_unique<sf::Text>(*fontPtr);
+                    }
+                    if (!slot.infoText) {
+                        slot.infoText = std::make_unique<sf::Text>(*fontPtr);
+                    }
+                }
             }
         }
     }
@@ -68,10 +86,14 @@ private:
             if (fs::exists(filePath) && SaveManager::loadGame(filePath, snap)) {
                 slot.hasData = true;
                 std::string timeText = snap.timestamp.empty() ? "Unknown Time" : snap.timestamp;
-                slot.infoText.setString(sf::String::fromUtf8(timeText.begin(), timeText.end()));
+                if (slot.infoText) {
+                    slot.infoText->setString(sf::String::fromUtf8(timeText.begin(), timeText.end()));
+                }
             } else {
                 slot.hasData = false;
-                slot.infoText.setString("[ Empty Slot ]");
+                if (slot.infoText) {
+                    slot.infoText->setString("[ Empty Slot ]");
+                }
             }
         }
     }
@@ -85,7 +107,7 @@ private:
         backgroundDim.setSize(sf::Vector2f(winW, winH));
         backgroundDim.setFillColor(sf::Color(0, 0, 0, 215));
 
-        float panelW = 1280.0f;
+        float panelW = 1920.0f;
         float panelH = 780.0f;
         float panelX = (winW - panelW) * 0.5f;
         float panelY = (winH - panelH) * 0.5f;
@@ -100,13 +122,16 @@ private:
         panelBorder.setOutlineThickness(2.5f);
         panelBorder.setOutlineColor(sf::Color(90, 105, 140, 200));
 
-        if (hasFont) {
+        if (hasFont && fontPtr) {
+            if (!headerTitle) {
+                headerTitle = std::make_unique<sf::Text>(*fontPtr);
+            }
+            headerTitle->setFont(*fontPtr);
             std::string titleStr = (currentMode == SaveLoadMode::Save) ? "=== SYSTEM SAVE ===" : "=== SYSTEM LOAD ===";
-            headerTitle.setFont(font);
-            headerTitle.setString(sf::String::fromUtf8(titleStr.begin(), titleStr.end()));
-            headerTitle.setCharacterSize(30);
-            headerTitle.setFillColor(sf::Color(255, 215, 0));
-            headerTitle.setPosition(sf::Vector2f(panelX + 50.0f, panelY + 35.0f));
+            headerTitle->setString(sf::String::fromUtf8(titleStr.begin(), titleStr.end()));
+            headerTitle->setCharacterSize(30);
+            headerTitle->setFillColor(sf::Color(255, 215, 0));
+            headerTitle->setPosition(sf::Vector2f(panelX + 50.0f, panelY + 35.0f));
         }
 
         float startX = panelX + 50.0f;
@@ -124,54 +149,60 @@ private:
 
             slots[i].box.setSize(sf::Vector2f(cardW, cardH));
             slots[i].box.setPosition(sf::Vector2f(cx, cy));
-            
-            if (hasFont) {
-                std::string sTitle = "SLOT " + std::to_string(slots[i].slotIndex);
-                slots[i].titleText.setFont(font);
-                slots[i].titleText.setString(sf::String::fromUtf8(sTitle.begin(), sTitle.end()));
-                slots[i].titleText.setCharacterSize(22);
-                slots[i].titleText.setPosition(sf::Vector2f(cx + 25.0f, cy + 20.0f));
 
-                slots[i].infoText.setFont(font);
-                slots[i].infoText.setCharacterSize(18);
-                slots[i].infoText.setPosition(sf::Vector2f(cx + 25.0f, cy + 65.0f));
+            if (hasFont && fontPtr) {
+                std::string sTitle = "SLOT " + std::to_string(slots[i].slotIndex);
+
+                if (slots[i].titleText) {
+                    slots[i].titleText->setFont(*fontPtr);
+                    slots[i].titleText->setString(sf::String::fromUtf8(sTitle.begin(), sTitle.end()));
+                    slots[i].titleText->setCharacterSize(22);
+                    slots[i].titleText->setPosition(sf::Vector2f(cx + 25.0f, cy + 20.0f));
+                }
+
+                if (slots[i].infoText) {
+                    slots[i].infoText->setFont(*fontPtr);
+                    slots[i].infoText->setCharacterSize(18);
+                    slots[i].infoText->setPosition(sf::Vector2f(cx + 25.0f, cy + 65.0f));
+                }
             }
         }
     }
 
 public:
-    SaveLoadUI() : headerTitle(font) {
-        ensureSlotsCreated();
-    }
+    SaveLoadUI() = default;
+
     void setSFXCallback(std::function<void(const std::string&)> cb) {
         onSFXCallback = cb;
     }
 
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        hasFont = false;
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
 
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            if (font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size())) {
-                hasFont = true;
-            }
-        } else if (font.openFromFile(fontPath)) {
-            hasFont = true;
+        if (!hasFont) {
+            std::cerr << "[SaveLoadUI] Failed to get font from FontManager!" << std::endl;
+            return false;
         }
 
-        if (hasFont) {
-            headerTitle.setFont(font);
-            ensureSlotsCreated();
-            for (auto& s : slots) {
-                s.titleText.setFont(font);
-                s.infoText.setFont(font);
-            }
-            return true;
+        // 重新建立 slots（帶正確字型）
+        if (!headerTitle) {
+            headerTitle = std::make_unique<sf::Text>(*fontPtr);
         }
-        return false;
+        headerTitle->setFont(*fontPtr);
+
+        ensureSlotsCreated();
+        for (auto& s : slots) {
+            if (s.titleText) s.titleText->setFont(*fontPtr);
+            if (s.infoText) s.infoText->setFont(*fontPtr);
+        }
+
+        return true;
     }
 
-    void open(SaveLoadMode mode, sf::Vector2u winSize, std::function<void(int)> onSave, std::function<void(int)> onLoad) {
+    void open(SaveLoadMode mode, sf::Vector2u winSize,
+              std::function<void(int)> onSave,
+              std::function<void(int)> onLoad) {
         currentMode = mode;
         onSaveRequested = onSave;
         onLoadRequested = onLoad;
@@ -248,24 +279,29 @@ public:
     }
 
     void draw(sf::RenderTarget& target) {
-        if (!visible || !hasFont) return;
+        if (!visible || !hasFont || !fontPtr) return;
 
         target.draw(backgroundDim);
         target.draw(panel);
         target.draw(panelBorder);
-        target.draw(headerTitle);
+        if (headerTitle) target.draw(*headerTitle);
 
         for (const auto& slot : slots) {
             target.draw(slot.box);
-            target.draw(slot.titleText);
-            
-            sf::Text infoCopy = slot.infoText;
-            if (slot.hasData) {
-                infoCopy.setFillColor(sf::Color(220, 225, 235));
-            } else {
-                infoCopy.setFillColor(sf::Color(110, 115, 130));
+
+            if (slot.titleText) {
+                target.draw(*slot.titleText);
             }
-            target.draw(infoCopy);
+
+            if (slot.infoText) {
+                sf::Text infoCopy = *slot.infoText;
+                if (slot.hasData) {
+                    infoCopy.setFillColor(sf::Color(220, 225, 235));
+                } else {
+                    infoCopy.setFillColor(sf::Color(110, 115, 130));
+                }
+                target.draw(infoCopy);
+            }
         }
     }
 };

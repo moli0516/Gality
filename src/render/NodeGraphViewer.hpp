@@ -15,14 +15,13 @@
 #include "../story/StoryNode.hpp"
 #include "../story/StoryExecutor.hpp"
 #include "../core/AssetPack.hpp"
+#include "../core/FontManager.hpp"
 
 class NodeGraphViewer {
 private:
     bool isVisible = false;
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
     bool hasFont = false;
-
-    std::vector<std::uint8_t> fontDataBuffer;
 
     // ===== 視圖座標 =====
     sf::Vector2f viewOffset{100.0f, 150.0f};
@@ -349,11 +348,12 @@ private:
     // 文字繪製輔助（修復亂碼）
     // ========================================================================
     void drawText(sf::RenderTarget& target,
-                  const std::string& text,
-                  float x, float y,
-                  unsigned int size,
-                  sf::Color color) {
-        sf::Text sfText(font);
+                const std::string& text,
+                float x, float y,
+                unsigned int size,
+                sf::Color color) {
+        if (!fontPtr) return;
+        sf::Text sfText(*fontPtr);
         sfText.setString(sf::String::fromUtf8(text.begin(), text.end()));
         sfText.setCharacterSize(size);
         sfText.setFillColor(color);
@@ -377,19 +377,14 @@ private:
 public:
     NodeGraphViewer() = default;
 
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            if (font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size())) {
-                hasFont = true;
-                return true;
-            }
-        } else if (font.openFromFile(fontPath)) {
-            hasFont = true;
-            return true;
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
+
+        if (!hasFont) {
+            std::cerr << "[NodeGraphViewer] Failed to get font from FontManager!" << std::endl;
         }
-        hasFont = false;
-        return false;
+        return hasFont;
     }
 
     void toggle() {
@@ -546,7 +541,7 @@ public:
               StoryExecutor& executor,
               std::function<void()> onNodeJumped)
     {
-        if (!isVisible || !hasFont) return;
+        if (!isVisible || !hasFont || !fontPtr) return;
 
         sf::Vector2f targetSize(static_cast<float>(target.getSize().x), static_cast<float>(target.getSize().y));
 
@@ -864,6 +859,7 @@ public:
 
     void drawFilterButton(sf::RenderTarget& target, float x, float y,
                           const std::string& label, bool enabled, sf::Color color) {
+        if (!fontPtr) return;
         float w = 55.0f;
         float h = 26.0f;
 
@@ -875,7 +871,7 @@ public:
         target.draw(box);
 
         // ⚠️ 用輔助函式繪製，避免亂碼
-        sf::Text text(font);
+        sf::Text text(*fontPtr);
         text.setString(sf::String::fromUtf8(label.begin(), label.end()));
         text.setCharacterSize(12);
         text.setFillColor(enabled ? sf::Color(20, 20, 30) : sf::Color(120, 130, 150));

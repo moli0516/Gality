@@ -15,6 +15,7 @@
 #include "../core/ConfigManager.hpp"
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
+#include "../core/InputBinding.hpp"
 
 // ============================================================================
 // 排版與富文字標籤資料結構
@@ -99,6 +100,10 @@ private:
     DialogueButtonsStyle buttonsStyle;
     bool buttonsEnabled = false;
 
+    // ===== 原始文字快取（用於設定變更時重新排版） =====
+    std::string rawSpeakerText;
+    std::string rawBodyText;
+
     // ===== 模式狀態 =====
     bool autoMode = false;
     float autoDelay = 1.5f;
@@ -123,6 +128,19 @@ private:
     std::function<void()> onMenuCallback;
     std::function<void()> onAdvanceCallback;
     std::function<void(const std::string&)> onSFXCallback;
+
+        std::unordered_set<std::string> readNodes;
+    std::string currentReadKey;
+
+    // ⚠️ 新增：行距（從 ConfigManager 讀）
+    float currentLineSpacing = 1.4f;
+
+    // ⚠️ 新增：設定變更時重建
+    float lastAppliedFontSize = 0.0f;
+    float lastAppliedLineSpacing = 0.0f;
+    bool  lastAppliedTextShadow = false;
+    bool  lastAppliedTextOutline = false;
+    float lastAppliedTextBgOpacity = 0.0f;
 
     // ------------------------------------------------------------------------
     // 取得目前字型（安全 fallback）
@@ -310,7 +328,12 @@ private:
         float startX = boxShape.getPosition().x + padding;
         float startY = boxShape.getPosition().y + padding;
         float maxX = boxShape.getPosition().x + boxShape.getSize().x - padding;
-        float lineHeight = style.dialogueFontSize * 1.4f;
+        // ⚠️ 從設定讀取行距倍率（優先於 ui_theme.json）
+        float lineSpacing = ConfigManager::config.text.lineSpacing;
+        if (lineSpacing < 0.8f) lineSpacing = 0.8f;
+        if (lineSpacing > 3.0f) lineSpacing = 3.0f;
+        float lineHeight = style.dialogueFontSize * lineSpacing;
+        currentLineSpacing = lineSpacing;
 
         if (style.backgroundImage.enabled) {
             startX = style.posX + padding;
@@ -563,12 +586,43 @@ public:
         nameText.setPosition(sf::Vector2f(style.nameBoxPosX + 15.f, style.nameBoxPosY + 8.f));
 
         buildFunctionButtons();
+        applyConfigOverrides();
+    }
+
+    void applyConfigOverrides() {
+        // 字型大小
+        float cfgFontSize = ConfigManager::config.text.fontSize;
+        if (cfgFontSize > 0.0f && cfgFontSize != static_cast<float>(style.dialogueFontSize)) {
+            style.dialogueFontSize = static_cast<unsigned int>(cfgFontSize);
+        }
+
+        // 文字陰影
+        style.textShadow.enabled = ConfigManager::config.text.enableTextShadow;
+
+        // 文字描邊
+        style.textOutline.enabled = ConfigManager::config.text.enableTextOutline;
+
+        // 對話框背景透明度
+        float bgOpacity = ConfigManager::config.text.dialogueBoxOpacity;
+        if (bgOpacity >= 0.0f && bgOpacity <= 255.0f) {
+            style.bgColor.a = static_cast<std::uint8_t>(bgOpacity);
+            nameBoxShape.setFillColor(sf::Color(
+                style.nameBoxBgColor.r,
+                style.nameBoxBgColor.g,
+                style.nameBoxBgColor.b,
+                static_cast<std::uint8_t>(ConfigManager::config.text.textBackgroundOpacity)
+            ));
+        }
     }
 
     // ========================================================================
     // 設定文字
     // ========================================================================
     void setText(const std::string& speaker, const std::string& text) {
+        // ⚠️ 快取原始文字，供設定變更時重新排版
+        rawSpeakerText = speaker;
+        rawBodyText = text;
+
         nameText.setString(sf::String::fromUtf8(speaker.begin(), speaker.end()));
 
         auto parsedList = parseInlineTags(text);
@@ -599,12 +653,20 @@ public:
     // 更新
     // ========================================================================
     void update() {
+        syncConfigChanges();
         // Skip 在強制觀看時自動停止
         if (skipHeld && isForcedRead) {
             stopSkip();
         }
 
         if (skipHeld && !hiddenMode) {
+            // ⚠️ 檢查：如果允許跳過未讀，或當前節點已讀，才能 Skip
+            if (!canSkipCurrent()) {
+                // 不能跳過未讀 → 停止 Skip
+                stopSkip();
+                return;
+            }
+
             float dt = timer.getElapsedTime().asSeconds();
             timer.restart();
 
@@ -634,7 +696,12 @@ public:
             if (autoMode && !hiddenMode) {
                 autoTimer += timer.getElapsedTime().asSeconds();
                 timer.restart();
-                if (autoTimer >= autoDelay) {
+
+                // ⚠️ 從設定讀取 autoSpeed
+                float currentAutoSpeed = ConfigManager::config.text.autoSpeed;
+                if (currentAutoSpeed < 0.1f) currentAutoSpeed = 0.1f;   // 防止無限快
+
+                if (autoTimer >= currentAutoSpeed) {
                     autoTimer = 0.0f;
                     if (onAdvanceCallback) onAdvanceCallback();
                 }
@@ -650,7 +717,9 @@ public:
             return;
         }
 
-        float stepInterval = ConfigManager::config.textSpeed;
+        float stepInterval = ConfigManager::config.text.autoSpeed * 0.03f;
+        if (stepInterval < 0.005f) stepInterval = 0.005f;
+        if (stepInterval > 0.10f) stepInterval = 0.10f;
 
         if (visibleCharCount < totalCharCount &&
             glyphs[visibleCharCount].style.customSpeed >= 0.0f) {
@@ -677,6 +746,53 @@ public:
                 isCompleted = true;
                 autoTimer = 0.0f;
             }
+        }
+    }
+
+    void syncConfigChanges() {
+        float cfgFontSize = ConfigManager::config.text.fontSize;
+        float cfgLineSpacing = ConfigManager::config.text.lineSpacing;
+        bool cfgTextShadow = ConfigManager::config.text.enableTextShadow;
+        bool cfgTextOutline = ConfigManager::config.text.enableTextOutline;
+        float cfgBgOpacity = ConfigManager::config.text.dialogueBoxOpacity;
+
+        bool needRebuild = false;
+
+        if (std::abs(cfgFontSize - lastAppliedFontSize) > 0.5f) {
+            style.dialogueFontSize = static_cast<unsigned int>(cfgFontSize);
+            lastAppliedFontSize = cfgFontSize;
+            needRebuild = true;
+        }
+        if (std::abs(cfgLineSpacing - lastAppliedLineSpacing) > 0.01f) {
+            lastAppliedLineSpacing = cfgLineSpacing;
+            needRebuild = true;
+        }
+        if (cfgTextShadow != lastAppliedTextShadow) {
+            style.textShadow.enabled = cfgTextShadow;
+            lastAppliedTextShadow = cfgTextShadow;
+        }
+        if (cfgTextOutline != lastAppliedTextOutline) {
+            style.textOutline.enabled = cfgTextOutline;
+            lastAppliedTextOutline = cfgTextOutline;
+        }
+        if (std::abs(cfgBgOpacity - lastAppliedTextBgOpacity) > 0.5f) {
+            style.bgColor.a = static_cast<std::uint8_t>(cfgBgOpacity);
+            lastAppliedTextBgOpacity = cfgBgOpacity;
+        }
+
+        if (needRebuild && !glyphs.empty()) {
+            // ⚠️ 用快取的原始文字重新排版
+            // 保留目前的打字機進度（避免使用者設定變更後文字瞬間全部彈出）
+            size_t previousVisible = visibleCharCount;
+            bool wasCompleted = isCompleted;
+
+            auto parsedList = parseInlineTags(rawBodyText);
+            buildLayout(parsedList);
+            // buildLayout 內部會把 visibleCharCount 歸零、isCompleted 設為 false
+
+            // 還原打字機進度
+            visibleCharCount = std::min(previousVisible, totalCharCount);
+            isCompleted = wasCompleted || (visibleCharCount >= totalCharCount);
         }
     }
 
@@ -824,11 +940,17 @@ public:
     // ========================================================================
     void draw(sf::RenderTarget& target) {
         if (hiddenMode) return;
+        bool highContrast = ConfigManager::config.accessibility.highContrast;
 
         // 對話框背景
-        if (style.backgroundImage.enabled && boxNineSlice.isInitialized()) {
+        if (style.backgroundImage.enabled && boxNineSlice.isInitialized() && !highContrast) {
             boxNineSlice.draw(target);
         } else {
+            if (highContrast) {
+                boxShape.setFillColor(sf::Color(0, 0, 0, 255));
+                boxShape.setOutlineColor(sf::Color(255, 255, 255, 255));
+                boxShape.setOutlineThickness(3.0f);
+            }
             target.draw(boxShape);
         }
 
@@ -904,12 +1026,12 @@ public:
             sf::Vector2f drawPos = fg.position;
 
             // Wave
-            if (fg.style.isWaving) {
+            if (fg.style.isWaving && !ConfigManager::config.accessibility.reduceMotion) {
                 drawPos.y += std::sin(animTime * 3.0f + fg.position.x * 0.05f) * 5.0f;
             }
 
             // Shake
-            if (fg.style.isShaking) {
+            if (fg.style.isShaking && !ConfigManager::config.accessibility.reduceMotion) {
                 float ox = (-1.0f + static_cast<float>(rand()) / (RAND_MAX / 2.0f)) * 2.0f;
                 float oy = (-1.0f + static_cast<float>(rand()) / (RAND_MAX / 2.0f)) * 2.0f;
                 drawPos += sf::Vector2f(ox, oy);
@@ -1003,5 +1125,26 @@ public:
             target.draw(btn.shape);
             if (btn.text) target.draw(*btn.text);
         }
+    }
+
+        void markAsRead(const std::string& nodeId) {
+        readNodes.insert(nodeId);
+    }
+
+    bool isRead(const std::string& nodeId) const {
+        return readNodes.find(nodeId) != readNodes.end();
+    }
+
+    void setCurrentNodeKey(const std::string& key) {
+        currentReadKey = key;
+    }
+
+    // ⚠️ 新增：檢查是否可以跳過
+    bool canSkipCurrent() const {
+        if (!ConfigManager::config.text.skipUnread && !isRead(currentReadKey)) {
+            return false;
+        }
+        if (isForcedRead) return false;
+        return true;
     }
 };

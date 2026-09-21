@@ -6,6 +6,7 @@
 #include <vector>
 #include <filesystem>
 #include "../core/AssetPack.hpp"
+#include "../core/ConfigManager.hpp"
 
 class TransitionSystem {
 private:
@@ -49,9 +50,18 @@ public:
     }
 
     // 觸發轉場：快照當前場景，並載入遮罩
-    void start(const sf::RenderTexture& currentScene, const std::string& maskNameOrPath, float transitionDuration = 1.0f, float edgeSoftness = 0.15f) {
+    void start(const sf::RenderTexture& currentScene, const std::string& maskNameOrPath, float transitionDuration = 1.0f, float edgeSoftness = -1.0f) {
         if (!shaderLoaded) return;
         if (onSFXCallback) onSFXCallback("transition");
+        if (edgeSoftness < 0.0f) {
+            edgeSoftness = ConfigManager::config.transitionSoftness;
+        }
+        edgeSoftness = std::clamp(edgeSoftness, 0.01f, 0.5f);
+
+        if (ConfigManager::config.accessibility.reduceMotion) {
+            transitionDuration = std::min(transitionDuration, 0.15f);
+            edgeSoftness = 0.02f;
+        }
 
         // 1. 快照當前舊畫面
         oldSceneBuffer.clear(sf::Color::Transparent);

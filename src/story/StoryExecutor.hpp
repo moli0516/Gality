@@ -18,6 +18,7 @@
 #include "StoryNode.hpp"
 #include "../core/Blackboard.hpp"
 #include "../core/SaveManager.hpp"
+#include "../core/ConfigManager.hpp"
 
 class StoryExecutor {
 private:
@@ -26,13 +27,17 @@ private:
 
     // 狀態快照堆疊 (最高保留 128 步歷史)
     std::vector<SaveSnapshot> historyStack;
-    const size_t maxHistoryCapacity = 128;
+    size_t maxHistoryCapacity = 128;
 
     // 用於記錄當前演出狀態快照
     SaveSnapshot currentPresentationState;
 
 public:
-    explicit StoryExecutor(Blackboard& bb) : blackboard(bb) {}
+    explicit StoryExecutor(Blackboard& bb) : blackboard(bb) {
+        maxHistoryCapacity = static_cast<size_t>(
+            std::max(1, ConfigManager::config.save.rollbackSteps)
+        );
+    }
 
     void start(std::shared_ptr<StoryNode> rootNode) {
         historyStack.clear();
@@ -106,6 +111,14 @@ public:
 
     bool canRollback() const {
         return !historyStack.empty();
+    }
+
+    void setRollbackSteps(int steps) {
+        maxHistoryCapacity = static_cast<size_t>(std::max(1, steps));
+        // 修剪現有歷史
+        while (historyStack.size() > maxHistoryCapacity) {
+            historyStack.erase(historyStack.begin());
+        }
     }
 
     // ⚠️ 核心修復：Dialogue / Choice 節點也執行一次 mutations

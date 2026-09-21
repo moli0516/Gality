@@ -11,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include "../core/AssetPack.hpp"
+#include "../core/FontManager.hpp"
 #include "../render/WeatherSystem.hpp"
 
 using json = nlohmann::json;
@@ -74,9 +75,8 @@ struct CodeRainConfig {
 // ============================================================================
 class TitleMenu {
 private:
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
     bool hasFont = false;
-    std::vector<std::uint8_t> fontBytes;
 
     // ===== 資料驅動設定 =====
     std::string backgroundPath;
@@ -90,7 +90,6 @@ private:
     MenuTextConfig subtitleConfig;
     MenuTextConfig versionConfig;
     std::vector<MenuButtonConfig> buttonConfigs;
-    
 
     // ===== BGM 設定 =====
     TitleBGMConfig bgmConfig;
@@ -99,9 +98,9 @@ private:
     std::function<void()> onStopBGM;
 
     // ===== 執行時物件 =====
-    sf::Text titleText;
-    sf::Text subtitleText;
-    sf::Text versionText;
+    std::unique_ptr<sf::Text> titleText;
+    std::unique_ptr<sf::Text> subtitleText;
+    std::unique_ptr<sf::Text> versionText;
 
     std::shared_ptr<sf::Texture> backgroundTexture;
     std::unique_ptr<sf::Sprite> backgroundSprite;
@@ -334,7 +333,7 @@ private:
     // 重建 UI
     // ========================================================================
     void rebuildUI() {
-        if (!hasFont) return;
+        if (!hasFont || !fontPtr) return;
 
         // ===== 背景 =====
         backgroundSprite.reset();
@@ -397,36 +396,45 @@ private:
         }
 
         // ===== 標題 =====
-        titleText.setFont(font);
-        titleText.setString(sf::String::fromUtf8(titleConfig.text.begin(), titleConfig.text.end()));
-        titleText.setCharacterSize(titleConfig.fontSize);
-        titleText.setFillColor(titleConfig.color);
+        if (!titleText) {
+            titleText = std::make_unique<sf::Text>(*fontPtr);
+        }
+        titleText->setFont(*fontPtr);
+        titleText->setString(sf::String::fromUtf8(titleConfig.text.begin(), titleConfig.text.end()));
+        titleText->setCharacterSize(titleConfig.fontSize);
+        titleText->setFillColor(titleConfig.color);
         {
-            sf::FloatRect tb = titleText.getLocalBounds();
+            sf::FloatRect tb = titleText->getLocalBounds();
             float x = (titleConfig.posX < 0.0f) ? (1920.0f - tb.size.x) * 0.5f : titleConfig.posX;
-            titleText.setPosition(sf::Vector2f(x, titleConfig.posY));
+            titleText->setPosition(sf::Vector2f(x, titleConfig.posY));
         }
 
         // ===== 副標題 =====
-        subtitleText.setFont(font);
-        subtitleText.setString(sf::String::fromUtf8(subtitleConfig.text.begin(), subtitleConfig.text.end()));
-        subtitleText.setCharacterSize(subtitleConfig.fontSize);
-        subtitleText.setFillColor(subtitleConfig.color);
+        if (!subtitleText) {
+            subtitleText = std::make_unique<sf::Text>(*fontPtr);
+        }
+        subtitleText->setFont(*fontPtr);
+        subtitleText->setString(sf::String::fromUtf8(subtitleConfig.text.begin(), subtitleConfig.text.end()));
+        subtitleText->setCharacterSize(subtitleConfig.fontSize);
+        subtitleText->setFillColor(subtitleConfig.color);
         {
-            sf::FloatRect sb = subtitleText.getLocalBounds();
+            sf::FloatRect sb = subtitleText->getLocalBounds();
             float x = (subtitleConfig.posX < 0.0f) ? (1920.0f - sb.size.x) * 0.5f : subtitleConfig.posX;
-            subtitleText.setPosition(sf::Vector2f(x, subtitleConfig.posY));
+            subtitleText->setPosition(sf::Vector2f(x, subtitleConfig.posY));
         }
 
         // ===== 版本號 =====
-        versionText.setFont(font);
-        versionText.setString(sf::String::fromUtf8(versionConfig.text.begin(), versionConfig.text.end()));
-        versionText.setCharacterSize(versionConfig.fontSize);
-        versionText.setFillColor(versionConfig.color);
+        if (!versionText) {
+            versionText = std::make_unique<sf::Text>(*fontPtr);
+        }
+        versionText->setFont(*fontPtr);
+        versionText->setString(sf::String::fromUtf8(versionConfig.text.begin(), versionConfig.text.end()));
+        versionText->setCharacterSize(versionConfig.fontSize);
+        versionText->setFillColor(versionConfig.color);
         {
-            sf::FloatRect vb = versionText.getLocalBounds();
+            sf::FloatRect vb = versionText->getLocalBounds();
             float x = (versionConfig.posX < 0.0f) ? (1920.0f - vb.size.x) * 0.5f : versionConfig.posX;
-            versionText.setPosition(sf::Vector2f(x, versionConfig.posY));
+            versionText->setPosition(sf::Vector2f(x, versionConfig.posY));
         }
 
         // ===== 按鈕 =====
@@ -444,7 +452,7 @@ private:
             btn.shape.setOutlineThickness(2.5f);
             btn.shape.setOutlineColor(cfg.outlineColor);
 
-            btn.text = std::make_unique<sf::Text>(font);
+            btn.text = std::make_unique<sf::Text>(*fontPtr);
             btn.text->setString(sf::String::fromUtf8(cfg.text.begin(), cfg.text.end()));
             btn.text->setCharacterSize(cfg.fontSize);
             btn.text->setFillColor(cfg.textColor);
@@ -460,11 +468,8 @@ private:
     }
 
 public:
-    TitleMenu()
-        : titleText(font)
-        , subtitleText(font)
-        , versionText(font)
-    {}
+    TitleMenu() = default;
+
     void setSFXCallback(std::function<void(const std::string&)> cb) {
         onSFXCallback = cb;
     }
@@ -472,24 +477,18 @@ public:
     // ========================================================================
     // 載入字型
     // ========================================================================
-    bool loadFont(const std::string& fontPath) {
-        fontBytes.clear();
-        hasFont = false;
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
 
-        if (AssetPack::readFileFromPak(fontPath, fontBytes, "data.pak") && !fontBytes.empty()) {
-            if (font.openFromMemory(fontBytes.data(), fontBytes.size())) {
-                hasFont = true;
-            }
-        } else if (font.openFromFile(fontPath)) {
-            hasFont = true;
+        if (!hasFont) {
+            std::cerr << "[TitleMenu] Failed to get font from FontManager!" << std::endl;
+            return false;
         }
 
-        if (hasFont) {
-            buildDefaultConfig();
-            rebuildUI();
-            return true;
-        }
-        return false;
+        buildDefaultConfig();
+        rebuildUI();
+        return true;
     }
 
     // ========================================================================
@@ -680,7 +679,7 @@ public:
     // 繪製
     // ========================================================================
     void draw(sf::RenderTarget& target) {
-        if (!visible || !hasFont) return;
+        if (!visible || !hasFont || !fontPtr) return;
 
         // Layer 1: 背景 + Shader
         if (backgroundSprite && codeRainLoaded) {
@@ -721,9 +720,9 @@ public:
         }
 
         // Layer 4: 文字
-        if (!titleConfig.text.empty())    target.draw(titleText);
-        if (!subtitleConfig.text.empty()) target.draw(subtitleText);
-        if (!versionConfig.text.empty())  target.draw(versionText);
+        if (titleText && !titleConfig.text.empty())       target.draw(*titleText);
+        if (subtitleText && !subtitleConfig.text.empty()) target.draw(*subtitleText);
+        if (versionText && !versionConfig.text.empty())   target.draw(*versionText);
 
         // Layer 5: 按鈕
         for (auto& btn : buttons) {

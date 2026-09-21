@@ -92,7 +92,7 @@ struct FontConfig {
 // 對話框樣式
 // ============================================================================
 struct DialogueBoxStyle {
-    float posX = 80.f, posY = 720.f;
+    float posX = 80.f, posY = 1080.f;
     float width = 1760.f, height = 280.f;
     sf::Color bgColor{0, 0, 0, 215};
     sf::Color borderColor{255, 255, 255, 100};
@@ -391,7 +391,7 @@ public:
             if (j.contains("dialogueBox")) {
                 const auto& db = j["dialogueBox"];
                 dialogueStyle.posX = db.value("posX", 80.f);
-                dialogueStyle.posY = db.value("posY", 720.f);
+                dialogueStyle.posY = db.value("posY", 1080.f);
                 dialogueStyle.width = db.value("width", 1760.f);
                 dialogueStyle.height = db.value("height", 280.f);
                 if (db.contains("bgColor")) dialogueStyle.bgColor = parseColor(db["bgColor"]);

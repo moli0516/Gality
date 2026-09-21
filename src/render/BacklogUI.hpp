@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <regex>
 #include "../core/AssetPack.hpp"
+#include "../core/FontManager.hpp"
 
 struct HistoryEntry {
     std::string speaker;
@@ -15,14 +16,12 @@ struct HistoryEntry {
 
 class BacklogUI {
 private:
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
+    bool hasFont = false;
     bool visible = false;
     float scrollOffset = 0.0f;
     float maxScrollOffset = 0.0f;
     std::vector<HistoryEntry> historyEntries;
-
-    // 持久保存字體二進位緩衝區，杜絕 FreeType 查表野指標
-    std::vector<std::uint8_t> fontDataBuffer;
 
     // 清除行內標籤 (<color>, <speed>, <shake>, <w>) 確保歷史紀錄排版純淨
     static std::string stripTags(const std::string& input) {
@@ -31,9 +30,12 @@ private:
     }
 
     // 基於 UTF-32 與 FreeType Advance 的動態折行演算法
-    std::vector<std::u32string> wrapTextU32(const std::u32string& u32Str, float maxLineWidth, unsigned int fontSize) {
+    // ⚠️ 改成非 static，因為要使用 fontPtr
+    std::vector<std::u32string> wrapTextU32(const std::u32string& u32Str,
+                                            float maxLineWidth,
+                                            unsigned int fontSize) {
         std::vector<std::u32string> lines;
-        if (u32Str.empty()) return lines;
+        if (u32Str.empty() || !fontPtr) return lines;
 
         std::u32string currentLine;
         float currentLineWidth = 0.0f;
@@ -48,7 +50,7 @@ private:
                 continue;
             }
 
-            const auto& glyph = font.getGlyph(cp, fontSize, false);
+            const auto& glyph = fontPtr->getGlyph(cp, fontSize, false);
             float advance = glyph.advance > 0.0f ? glyph.advance : static_cast<float>(fontSize);
 
             if (currentLineWidth + advance > maxLineWidth && !currentLine.empty()) {
@@ -71,12 +73,14 @@ private:
 public:
     BacklogUI() = default;
 
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            return font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size());
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
+
+        if (!hasFont) {
+            std::cerr << "[BacklogUI] Failed to get font from FontManager!" << std::endl;
         }
-        return font.openFromFile(fontPath);
+        return hasFont;
     }
 
     void setVisible(bool show) {
@@ -114,7 +118,7 @@ public:
     }
 
     void draw(sf::RenderTarget& target) {
-        if (!visible) return;
+        if (!visible || !fontPtr || !hasFont) return;
 
         sf::Vector2f targetSize(static_cast<float>(target.getSize().x), static_cast<float>(target.getSize().y));
 
@@ -124,13 +128,13 @@ public:
         target.draw(overlay);
 
         // 2. 標題與操作提示
-        sf::Text titleText(font, "=== HISTORY BACKLOG (Scroll to Navigate | Right Click / Esc / H to Close) ===", 18);
+        sf::Text titleText(*fontPtr, "=== HISTORY BACKLOG (Scroll to Navigate | Right Click / Esc / H to Close) ===", 18);
         titleText.setFillColor(sf::Color(180, 185, 200));
         titleText.setPosition(sf::Vector2f(50.f, 25.f));
         target.draw(titleText);
 
         if (historyEntries.empty()) {
-            sf::Text emptyText(font, "No history recorded yet.", 18);
+            sf::Text emptyText(*fontPtr, "No history recorded yet.", 18);
             emptyText.setFillColor(sf::Color(120, 120, 130));
             emptyText.setPosition(sf::Vector2f(60.f, 80.f));
             target.draw(emptyText);
@@ -199,7 +203,7 @@ public:
                 // 發言人名稱
                 if (!me.speaker.empty()) {
                     if (currentRenderY >= topMargin - lineHeight && currentRenderY <= targetSize.y - bottomMargin) {
-                        sf::Text spkText(font, sf::String(me.speaker), fontSize);
+                        sf::Text spkText(*fontPtr, sf::String(me.speaker), fontSize);
                         spkText.setFillColor(sf::Color(255, 215, 0, 255));
                         spkText.setPosition(sf::Vector2f(paddingX, currentRenderY));
                         target.draw(spkText);
@@ -210,7 +214,7 @@ public:
                 // 正文折行文本
                 for (const auto& lineU32 : me.lines) {
                     if (currentRenderY >= topMargin - lineHeight && currentRenderY <= targetSize.y - bottomMargin) {
-                        sf::Text lineText(font, sf::String(lineU32), fontSize);
+                        sf::Text lineText(*fontPtr, sf::String(lineU32), fontSize);
                         lineText.setFillColor(sf::Color(240, 240, 245, 255));
                         lineText.setPosition(sf::Vector2f(paddingX + 20.0f, currentRenderY));
                         target.draw(lineText);

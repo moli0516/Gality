@@ -473,8 +473,8 @@ For hardware from 2010-2015:
 ```cpp
 // In main.cpp, before window creation:
 #ifdef GALITY_LOW_END
-    constexpr unsigned int LOGICAL_WIDTH = 1280;
-    constexpr unsigned int LOGICAL_HEIGHT = 720;
+    constexpr unsigned int LOGICAL_WIDTH = 1920;
+    constexpr unsigned int LOGICAL_HEIGHT = 1080;
     constexpr unsigned int RENDER_SCALE = 1;
     constexpr std::size_t TEXTURE_CACHE_SIZE = 20;
     constexpr std::size_t VOICE_CACHE_SIZE = 10;
@@ -501,8 +501,8 @@ Build with `-DGALITY_LOW_END` to enable potato mode.
 |---|---|---|
 | **Full** (1080p, 2x, PostFX) | 60 | 15 |
 | **Medium** (1080p, 1x, no PostFX) | 60 | 25 |
-| **Potato** (720p, 1x, minimal) | 60 | 45 |
-| **Minimum** (720p, 1x, no particles) | 60 | 60 |
+| **Potato** (1080p, 1x, minimal) | 60 | 45 |
+| **Minimum** (1080p, 1x, no particles) | 60 | 60 |
 
 ### 7.3 Dynamic Resolution Scaling
 
@@ -708,7 +708,7 @@ Track these in your release:
 ═══════════════════════════════════════════════════════════════
   LOW-END PRESET
 ═══════════════════════════════════════════════════════════════
-  Resolution       : 1280 x 720
+  Resolution       : 1920 x 1080
   Render Scale     : 1
   Texture Cache    : 20
   Voice Cache      : 10

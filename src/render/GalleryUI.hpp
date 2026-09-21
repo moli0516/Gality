@@ -5,14 +5,15 @@
 #include <string>
 #include <memory>
 #include <functional>
-#include <algorithm>   // std::clamp
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <iostream>
-#include <algorithm>
 #include "../core/Blackboard.hpp"
 #include "../core/AssetPack.hpp"
 #include "../core/GalleryProgress.hpp"
+#include "../core/FontManager.hpp"
+#include "NineSliceSprite.hpp"
 
 using json = nlohmann::json;
 
@@ -44,9 +45,8 @@ private:
     Mode mode = Mode::Grid;
 
     // ===== 字型 =====
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
     bool hasFont = false;
-    std::vector<std::uint8_t> fontDataBuffer;
 
     // ===== 資料 =====
     std::vector<GalleryEntry> entries;
@@ -55,7 +55,6 @@ private:
 
     float scrollOffset = 0.0f;
     float maxScrollOffset = 0.0f;
-
 
     // ===== 全屏檢視 =====
     std::shared_ptr<sf::Texture> fullTexture;
@@ -82,17 +81,17 @@ private:
         target.draw(backgroundDim);
 
         // ===== 標題 =====
-        sf::Text title(font, "=== CG GALLERY ===", 32);
+        sf::Text title(*fontPtr, "=== CG GALLERY ===", 32);
         title.setFillColor(sf::Color(255, 215, 0));
         title.setPosition(sf::Vector2f(gridStartX, 40.0f));
         target.draw(title);
 
         // ===== 計數 =====
         size_t unlockedCount = getUnlockedCount();
-        
+
         std::string counterStr = "Unlocked: " + std::to_string(unlockedCount)
                             + " / " + std::to_string(entries.size());
-        sf::Text counter(font, sf::String::fromUtf8(counterStr.begin(), counterStr.end()), 18);
+        sf::Text counter(*fontPtr, sf::String::fromUtf8(counterStr.begin(), counterStr.end()), 18);
         counter.setFillColor(sf::Color(180, 185, 200));
         counter.setPosition(sf::Vector2f(gridStartX, 85.0f));
         target.draw(counter);
@@ -152,7 +151,7 @@ private:
                 }
             } else {
                 // ===== 未解鎖：顯示問號 =====
-                sf::Text question(font, "?", 72);
+                sf::Text question(*fontPtr, "?", 72);
                 question.setFillColor(sf::Color(80, 85, 100));
                 sf::FloatRect qb = question.getLocalBounds();
                 question.setPosition(sf::Vector2f(
@@ -164,7 +163,7 @@ private:
 
             // ===== Hover 時顯示標題 =====
             if (isHovered && entries[i].unlocked) {
-                sf::Text titleText(font,
+                sf::Text titleText(*fontPtr,
                     sf::String::fromUtf8(entries[i].title.begin(), entries[i].title.end()),
                     16);
                 titleText.setFillColor(sf::Color(255, 215, 0));
@@ -213,7 +212,7 @@ private:
         }
 
         // ===== 底部提示 =====
-        sf::Text hint(font, "Click a CG to view | ESC to close", 16);
+        sf::Text hint(*fontPtr, "Click a CG to view | ESC to close", 16);
         hint.setFillColor(sf::Color(120, 130, 150));
         hint.setPosition(sf::Vector2f(gridStartX, 1040.0f));
         target.draw(hint);
@@ -252,7 +251,7 @@ private:
         }
 
         // ===== 標題 =====
-        sf::Text title(font, sf::String::fromUtf8(entry.title.begin(), entry.title.end()), 28);
+        sf::Text title(*fontPtr, sf::String::fromUtf8(entry.title.begin(), entry.title.end()), 28);
         title.setFillColor(sf::Color(255, 215, 0));
         title.setPosition(sf::Vector2f(60.0f, 40.0f));
         target.draw(title);
@@ -260,13 +259,13 @@ private:
         // ===== 索引 =====
         std::string idxStr = std::to_string(selectedIndex + 1)
                         + " / " + std::to_string(entries.size());
-        sf::Text idx(font, sf::String::fromUtf8(idxStr.begin(), idxStr.end()), 18);
+        sf::Text idx(*fontPtr, sf::String::fromUtf8(idxStr.begin(), idxStr.end()), 18);
         idx.setFillColor(sf::Color(180, 185, 200));
         idx.setPosition(sf::Vector2f(60.0f, 85.0f));
         target.draw(idx);
 
         // ===== 底部提示 =====
-        sf::Text hint(font, "Left / Right to navigate | ESC to return", 16);
+        sf::Text hint(*fontPtr, "Left / Right to navigate | ESC to return", 16);
         hint.setFillColor(sf::Color(120, 130, 150));
         hint.setPosition(sf::Vector2f(60.0f, 1020.0f));
         target.draw(hint);
@@ -342,7 +341,7 @@ private:
         }
         return -1;
     }
-    
+
     void navigateViewer(int direction) {
         if (entries.empty()) return;
         if (direction == 0) return;
@@ -364,24 +363,18 @@ private:
 
 public:
     GalleryUI() = default;
+
     void setSFXCallback(std::function<void(const std::string&)> cb) {
         onSFXCallback = cb;
     }
-    // ===== 載入 =====
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        hasFont = false;
 
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            if (font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size())) {
-                hasFont = true;
-            }
-        } else if (font.openFromFile(fontPath)) {
-            hasFont = true;
-        }
+    // ===== 載入 =====
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
 
         if (!hasFont) {
-            std::cerr << "[GalleryUI] Failed to load font: " << fontPath << std::endl;
+            std::cerr << "[GalleryUI] Failed to get font from FontManager!" << std::endl;
         }
         return hasFont;
     }
@@ -438,12 +431,11 @@ public:
         if (visible) {
             mode = Mode::Grid;
             hoveredIndex = -1;
-            scrollOffset = 0.0f;         // ⚠️ 新增
-            maxScrollOffset = 0.0f;      // ⚠️ 新增
+            scrollOffset = 0.0f;
+            maxScrollOffset = 0.0f;
             backgroundDim.setSize(sf::Vector2f(1920.0f, 1080.0f));
             backgroundDim.setPosition(sf::Vector2f(0.0f, 0.0f));
             backgroundDim.setFillColor(sf::Color(8, 10, 14, 240));
-            // ...
         }
     }
 
@@ -553,13 +545,12 @@ public:
 
     // ===== 更新 =====
     void update(float /*dt*/) {
-        // 目前不需要每幀更新
-        // 預留給未來的動畫（例如淡入淡出）
+        // 預留給未來的動畫
     }
 
     // ===== 繪製 =====
     void draw(sf::RenderTarget& target) {
-        if (!visible || !hasFont) return;
+        if (!visible || !fontPtr || !hasFont) return;
 
         switch (mode) {
             case Mode::Grid:
@@ -573,6 +564,7 @@ public:
 
     // ===== 查詢 =====
     size_t getTotalCount() const { return entries.size(); }
+
     size_t getUnlockedCount() const {
         size_t count = 0;
         for (const auto& entry : entries) {
@@ -580,6 +572,7 @@ public:
         }
         return count;
     }
+
     std::string getTitleForPath(const std::string& path) const {
         for (const auto& entry : entries) {
             if (entry.path == path) return entry.title;

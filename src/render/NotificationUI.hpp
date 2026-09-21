@@ -7,6 +7,7 @@
 #include <iostream>
 #include <algorithm>
 #include "../core/AssetPack.hpp"
+#include "../core/FontManager.hpp"
 #include "UITheme.hpp"
 
 class NotificationUI {
@@ -29,9 +30,8 @@ public:
     };
 
 private:
-    sf::Font font;
+    const sf::Font* fontPtr = nullptr;
     bool hasFont = false;
-    std::vector<std::uint8_t> fontDataBuffer;
 
     NotificationStyle style;
 
@@ -100,7 +100,7 @@ private:
         target.draw(accent);
 
         // ===== 標題 =====
-        sf::Text title(font, sf::String::fromUtf8(n.title.begin(), n.title.end()), c.titleFontSize);
+        sf::Text title(*fontPtr, sf::String::fromUtf8(n.title.begin(), n.title.end()), c.titleFontSize);
         sf::Color titleColor = c.titleColor;
         titleColor.a = static_cast<std::uint8_t>(titleColor.a * n.slideProgress);
         title.setFillColor(titleColor);
@@ -109,7 +109,7 @@ private:
 
         // ===== 副標題 =====
         if (!n.subtitle.empty()) {
-            sf::Text subtitle(font, sf::String::fromUtf8(n.subtitle.begin(), n.subtitle.end()), c.subtitleFontSize);
+            sf::Text subtitle(*fontPtr, sf::String::fromUtf8(n.subtitle.begin(), n.subtitle.end()), c.subtitleFontSize);
             sf::Color subColor = c.subtitleColor;
             subColor.a = static_cast<std::uint8_t>(subColor.a * n.slideProgress);
             subtitle.setFillColor(subColor);
@@ -141,7 +141,7 @@ private:
         target.draw(line);
 
         // ===== 標題 =====
-        sf::Text title(font, sf::String::fromUtf8(n.title.begin(), n.title.end()), ch.titleFontSize);
+        sf::Text title(*fontPtr, sf::String::fromUtf8(n.title.begin(), n.title.end()), ch.titleFontSize);
         sf::Color titleColor = ch.titleColor;
         titleColor.a = static_cast<std::uint8_t>(titleColor.a * n.slideProgress);
         title.setFillColor(titleColor);
@@ -154,7 +154,7 @@ private:
 
         // ===== 副標題 =====
         if (!n.subtitle.empty()) {
-            sf::Text subtitle(font, sf::String::fromUtf8(n.subtitle.begin(), n.subtitle.end()), ch.subtitleFontSize);
+            sf::Text subtitle(*fontPtr, sf::String::fromUtf8(n.subtitle.begin(), n.subtitle.end()), ch.subtitleFontSize);
             sf::Color subColor = ch.subtitleColor;
             subColor.a = static_cast<std::uint8_t>(subColor.a * n.slideProgress);
             subtitle.setFillColor(subColor);
@@ -170,20 +170,12 @@ private:
 public:
     NotificationUI() = default;
 
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        hasFont = false;
-
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            if (font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size())) {
-                hasFont = true;
-            }
-        } else if (font.openFromFile(fontPath)) {
-            hasFont = true;
-        }
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        hasFont = (fontPtr != nullptr);
 
         if (!hasFont) {
-            std::cerr << "[NotificationUI] Failed to load font: " << fontPath << std::endl;
+            std::cerr << "[NotificationUI] Failed to get font from FontManager!" << std::endl;
         }
         return hasFont;
     }
@@ -262,7 +254,7 @@ public:
     }
 
     void draw(sf::RenderTarget& target) {
-        if (!hasFont || !style.enabled) return;
+        if (!fontPtr || !hasFont || !style.enabled) return;
 
         float screenWidth = static_cast<float>(target.getSize().x);
         float screenHeight = static_cast<float>(target.getSize().y);

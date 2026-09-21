@@ -54,7 +54,7 @@ private:
     }
 
 public:
-    AudioManager() : voiceCache(500), sfxCache(50) {
+    AudioManager() : voiceCache(50), sfxCache(30) {
         // voiceCache 的 sizeEstimator（既有）
         voiceCache.setSizeEstimator([](const std::shared_ptr<sf::SoundBuffer>& buf) -> size_t {
             if (!buf) return 0;
@@ -80,9 +80,13 @@ public:
     void update(float deltaTime) {
         // 智慧 Ducking
         bool isVoicePlaying = (voiceSound && voiceSound->getStatus() == sf::Sound::Status::Playing);
-        float targetDucking = isVoicePlaying ? 0.65f : 1.0f;
-        duckingFactor += (targetDucking - duckingFactor) * deltaTime * 6.0f;
 
+        float targetDucking = 1.0f;
+        if (ConfigManager::config.enableDucking && isVoicePlaying) {
+            targetDucking = ConfigManager::config.duckingFactor;
+        }
+
+        duckingFactor += (targetDucking - duckingFactor) * deltaTime * 6.0f;
         // Crossfade
         if (isCrossfading) {
             fadeTimer += deltaTime;

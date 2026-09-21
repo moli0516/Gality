@@ -48,6 +48,9 @@
 #include "core/SaveManager.hpp"
 #include "core/GalleryProgress.hpp"
 #include "core/SoundRegistry.hpp"
+#include "core/InputBinding.hpp"          // ⚠️ 新增
+#include "core/AchievementManager.hpp"    // ⚠️ 新增
+#include "core/AutoSaveManager.hpp"       // ⚠️ 新增
 
 #ifdef GALITY_DEV_BUILD
 #include "core/HotReloader.hpp"
@@ -71,8 +74,8 @@ constexpr const char* BUILD_NAME = "PRODUCT";
 // ============================================================================
 // 邏輯視窗解析度
 // ============================================================================
-constexpr unsigned int LOGICAL_WIDTH = 1920;
-constexpr unsigned int LOGICAL_HEIGHT = 1080;
+static unsigned int LOGICAL_WIDTH = 1920;
+static unsigned int LOGICAL_HEIGHT = 1080;
 
 // ============================================================================
 // Letterbox 視口計算
@@ -173,7 +176,7 @@ struct GalityApp {
         , letterboxView()
         , sceneBuffer()
         , compositeBuffer()
-        , textureCache(100)     // ⚠️ 從 50 改為 100
+        , textureCache(30)     // ⚠️ 從 50 改為 100
         , executor(blackboard)
         , layerRenderer(textureCache)
         , weatherSystem(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))
@@ -186,23 +189,46 @@ struct GalityApp {
     bool initialize() {
         std::cout << "[Boot] Initializing Gality Engine [" << BUILD_NAME << "]" << std::endl;
 
-        // 1. 視窗
-#ifdef __EMSCRIPTEN__
-        window.create(sf::VideoMode({1280, 720}), "Gality Engine");
-#else
-        auto videoMode = sf::VideoMode::getDesktopMode();
-        if (ConfigManager::config.windowMode == 1) {
-            window.create(sf::VideoMode({1280, 720}), "Gality Engine", sf::Style::Default);
-        } else {
-            window.create(videoMode, "Gality Engine", sf::State::Fullscreen);
-        }
-#endif
-        window.setFramerateLimit(60);
-        window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
+            // ========================================================================
+            // ⚠️ 1. 先載入設定（必須在任何子系統建立之前）
+            // ========================================================================
+            ConfigManager::load();
+            InputBinding::initializeDefaults();
+            AchievementManager::load();
+            GalleryProgress::load();
 
-        letterboxView = calculateLetterboxView(window.getSize());
+            // ========================================================================
+            // 2. 視窗建立（此時 config 已載入正確值）
+            // ========================================================================
+        #ifdef __EMSCRIPTEN__
+            window.create(sf::VideoMode({1280, 720}), "Gality Engine");
+        #else
+            if (ConfigManager::config.window.fullscreen) {
+                sf::VideoMode mode({
+                    ConfigManager::config.window.width,
+                    ConfigManager::config.window.height
+                });
+                window.create(mode, "Gality Engine", sf::State::Fullscreen);
+            } else {
+                sf::VideoMode mode({
+                    ConfigManager::config.window.width,
+                    ConfigManager::config.window.height
+                });
+                auto style = ConfigManager::config.window.resizable
+                    ? sf::Style::Default
+                    : sf::Style::Close;
+                window.create(mode, "Gality Engine", style);
+            }
+        #endif
 
-        // 2. RenderTexture
+            window.setFramerateLimit(ConfigManager::config.targetFps);
+            window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
+
+            letterboxView = calculateLetterboxView(window.getSize());
+
+        // ====================================================================
+        // 3. RenderTexture
+        // ====================================================================
         if (!sceneBuffer.resize(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))) {
             std::cerr << "[Boot Error] Failed to create sceneBuffer!" << std::endl;
             return false;
@@ -211,6 +237,7 @@ struct GalityApp {
             std::cerr << "[Boot Error] Failed to create compositeBuffer!" << std::endl;
             return false;
         }
+
 
         // 3. 目錄
 #ifndef __EMSCRIPTEN__
@@ -221,7 +248,8 @@ struct GalityApp {
 #endif
 
         // 4. 配置
-        ConfigManager::load();
+        InputBinding::initializeDefaults();   // ⚠️ 新增
+        AchievementManager::load();            // ⚠️ 新增
 
         // 載入畫廊進度（全域持久）
         GalleryProgress::load();
@@ -252,21 +280,22 @@ struct GalityApp {
         );
 
         // 8. 其他 UI 用舊的字型載入方式（仍可獨立載入）
-        if (!choiceUI.loadFont("assets/fonts/font.ttf") ||
-            !backlogUI.loadFont("assets/fonts/font.ttf") ||
-            !titleMenu.loadFont("assets/fonts/font.ttf") ||
-            !settingsUI.loadFont("assets/fonts/font.ttf") ||
-            !galleryUI.loadFont("assets/fonts/font.ttf") ||
-            !saveLoadUI.loadFont("assets/fonts/font.ttf") ||
-            !notificationUI.loadFont("assets/fonts/font.ttf")) {
+        // 所有 UI 共用 FontManager 的字型（不再重複載入）
+        if (!choiceUI.loadFont("") ||
+            !backlogUI.loadFont("") ||
+            !titleMenu.loadFont("") ||
+            !settingsUI.loadFont("") ||
+            !galleryUI.loadFont("") ||
+            !saveLoadUI.loadFont("") ||
+            !notificationUI.loadFont("")) {
             std::cerr << "[Boot Error] Failed to load fonts!" << std::endl;
             return false;
         }
         galleryUI.loadConfig("assets/config/gallery.json");   
 
 #ifdef GALITY_DEV_BUILD
-        if (!debugOverlay.loadFont("assets/fonts/font.ttf") ||
-            !nodeGraphViewer.loadFont("assets/fonts/font.ttf")) {
+        if (!debugOverlay.loadFont("") ||
+            !nodeGraphViewer.loadFont("")) {
             std::cerr << "[Boot Error] Failed to load debug fonts!" << std::endl;
             return false;
         }
@@ -281,6 +310,9 @@ struct GalityApp {
 
         // 10. 套用 UI 主題
         dialogueBox.applyTheme(uiTheme.dialogueStyle, uiTheme.dialogueButtonsStyle);
+        dialogueBox.applyConfigOverrides();
+        dialogueBox.setAutoDelay(ConfigManager::config.text.autoSpeed);
+        dialogueBox.setSkipInterval(ConfigManager::config.text.skipInterval);
         choiceUI.applyTheme(uiTheme.choiceStyle);
 
         // 設定字型（從 FontManager 取得）
@@ -316,6 +348,9 @@ struct GalityApp {
         // ====================================================================
         // 12. SettingsUI 回呼
         // ====================================================================
+                // ====================================================================
+        // 12. SettingsUI 回呼
+        // ====================================================================
         settingsUI.setExitCallback([this]() {
             std::cout << "[Settings] Exiting..." << std::endl;
             isRunning = false;
@@ -330,6 +365,11 @@ struct GalityApp {
             audioManager.stopVoice();
             settingsUI.setVisible(false);
             titleMenu.setVisible(true);
+        });
+
+        // ⚠️ 新增：設定變更後套用到 runtime
+        settingsUI.setSettingsAppliedCallback([this]() {
+            applySettingsToRuntime();
         });
 
         // ====================================================================
@@ -422,6 +462,10 @@ struct GalityApp {
 
         titleMenu.registerAction("gallery", [this]() {
             // 每次開啟畫廊前，從 Blackboard 同步解鎖狀態
+            if (!ConfigManager::config.features.enableGallery) {
+                std::cout << "[TitleMenu] Gallery disabled." << std::endl;
+                return;
+            }
             galleryUI.syncProgress();
             galleryUI.setVisible(true);
             titleMenu.setVisible(false, true);
@@ -467,7 +511,7 @@ struct GalityApp {
         } catch (const std::exception& e) {
             std::cerr << "[Screenshot] Error: " << e.what() << std::endl;
         }
-#endif
+    #endif
     }
 
     // ========================================================================
@@ -479,11 +523,16 @@ struct GalityApp {
 
         // Skip 停止條件
         if (dialogueBox.isSkipHeld()) {
+            // ⚠️ 選擇節點：根據 skipAfterChoice 決定是否停止
             if (currentNode->type == NodeType::Choice) {
-                dialogueBox.stopSkip();
-                std::cout << "[Skip] Stopped at choice: " << currentNode->id << std::endl;
+                if (ConfigManager::config.text.skipAfterChoice) {
+                    dialogueBox.stopSkip();
+                    std::cout << "[Skip] Stopped at choice (skipAfterChoice=true): " 
+                            << currentNode->id << std::endl;
+                }
             }
 
+            // 結局節點永遠停止
             if (currentNode->id.find("node_ending_") == 0 ||
                 currentNode->id.find("node_end_") == 0) {
                 dialogueBox.stopSkip();
@@ -550,7 +599,17 @@ struct GalityApp {
                     if (GalleryProgress::unlock(unlockKey)) {   // 如果之前未解鎖
                         std::string cgTitle = galleryUI.getTitleForPath(currentNode->cgImagePath);
                         notificationUI.show(NotificationUI::Type::Success, "CG 解鎖", cgTitle);
-                        audioManager.playSFX("cg_unlock");       // ← 新增
+                        audioManager.playSFX("cg_unlock");
+
+                        // ⚠️ 解鎖成就
+                        if (ConfigManager::config.features.enableAchievements) {
+                            std::string achId = "cg_" + currentNode->cgImagePath;
+                            AchievementManager::define(achId, cgTitle, "解鎖 CG：" + cgTitle);
+                            if (AchievementManager::unlock(achId)) {
+                                notificationUI.show(NotificationUI::Type::Success,
+                                                    "成就解鎖", cgTitle);
+                            }
+                        }
                     }
                 }
             }
@@ -605,6 +664,9 @@ struct GalityApp {
     // Rollback
     // ========================================================================
     void performRollback() {
+        if (!ConfigManager::config.save.enableRollback) {
+            return;
+        }
         SaveSnapshot snapshot;
         if (executor.rollback(snapshot)) {
             if (nodeIndexMap.count(snapshot.currentNodeId)) {
@@ -659,24 +721,98 @@ struct GalityApp {
             }
         }
     }
-
+    
+        // ========================================================================
+    // 套用設定到 runtime
     // ========================================================================
-    // 存讀檔
-    // ========================================================================
-    void saveToSlot(int slotIndex) {
-    #ifndef __EMSCRIPTEN__
-        std::string filePath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
-        if (!executor.getCurrentNode()) return;
+    void applySettingsToRuntime() {
+        std::cout << "[Settings] Applying to runtime..." << std::endl;
 
-        SaveSnapshot snapshot = executor.getCurrentPresentationState();
-        snapshot.currentNodeId = executor.getCurrentNode()->id;
-        snapshot.intFlags = blackboard.getAllInts();
-        snapshot.cgImagePath = layerRenderer.getCurrentCG();    // ⚠️ 新增：確保 CG 被存進快照
-        SaveManager::saveGame(filePath, snapshot);
-        audioManager.playSFX("save");
-        std::cout << "[Save] Slot " << slotIndex << std::endl;
-    #endif
+        // ====================================================================
+        // 1. 視窗模式切換（需要重建 sf::RenderWindow）
+        // ====================================================================
+        static bool lastFullscreen = ConfigManager::config.window.fullscreen;
+        static unsigned int lastW = ConfigManager::config.window.width;
+        static unsigned int lastH = ConfigManager::config.window.height;
+
+        bool needRecreate =
+            (lastFullscreen != ConfigManager::config.window.fullscreen) ||
+            (lastW != ConfigManager::config.window.width) ||
+            (lastH != ConfigManager::config.window.height);
+
+        if (needRecreate) {
+            lastFullscreen = ConfigManager::config.window.fullscreen;
+            lastW = ConfigManager::config.window.width;
+            lastH = ConfigManager::config.window.height;
+
+#ifndef __EMSCRIPTEN__
+            if (ConfigManager::config.window.fullscreen) {
+                sf::VideoMode mode({
+                    ConfigManager::config.window.width,
+                    ConfigManager::config.window.height
+                });
+                window.create(mode, "Gality Engine", sf::State::Fullscreen);
+            } else {
+                sf::VideoMode mode({
+                    ConfigManager::config.window.width,
+                    ConfigManager::config.window.height
+                });
+                auto style = ConfigManager::config.window.resizable
+                    ? sf::Style::Default
+                    : sf::Style::Close;
+                window.create(mode, "Gality Engine", style);
+            }
+#endif
+        } else {
+            // 沒重建視窗也要更新 FPS / Vsync
+            window.setFramerateLimit(ConfigManager::config.targetFps);
+            window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
+        }
+
+        // ====================================================================
+        // 2. 對話框
+        // ====================================================================
+        dialogueBox.setAutoDelay(ConfigManager::config.text.autoSpeed);
+        dialogueBox.setSkipInterval(ConfigManager::config.text.skipInterval);
+        dialogueBox.applyConfigOverrides();
+
+        // ====================================================================
+        // 3. Rollback 步數
+        // ====================================================================
+        executor.setRollbackSteps(ConfigManager::config.save.rollbackSteps);
+
+        // ====================================================================
+        // 4. 天氣粒子數
+        // ====================================================================
+        weatherSystem.setParticleCount(
+            static_cast<std::size_t>(ConfigManager::config.particleCount)
+        );
+
+        // ====================================================================
+        // 5. PostFX 無需手動同步（每幀讀取 ConfigManager）
+        //     AudioManager 同上
+        // ====================================================================
+
+        std::cout << "[Settings] Applied successfully." << std::endl;
     }
+
+        // ========================================================================
+        // 存讀檔
+        // ========================================================================
+    void saveToSlot(int slotIndex) {
+        #ifndef __EMSCRIPTEN__
+            std::string filePath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
+            if (!executor.getCurrentNode()) return;
+
+            SaveSnapshot snapshot = executor.getCurrentPresentationState();
+            snapshot.currentNodeId = executor.getCurrentNode()->id;
+            snapshot.intFlags = blackboard.getAllInts();
+            snapshot.cgImagePath = layerRenderer.getCurrentCG();    // ⚠️ 新增：確保 CG 被存進快照
+            SaveManager::saveGame(filePath, snapshot);
+            audioManager.playSFX("save");
+            std::cout << "[Save] Slot " << slotIndex << std::endl;
+        #endif
+        }
 
     void loadFromSlot(int slotIndex) {
     #ifndef __EMSCRIPTEN__
@@ -730,14 +866,17 @@ struct GalityApp {
     // ========================================================================
     // 事件處理
     // ========================================================================
+    // ========================================================================
+    // 事件處理
+    // ========================================================================
     void handleEvents() {
         while (const auto event = window.pollEvent()) {
             // ===== 視窗關閉 =====
             if (event->is<sf::Event::Closed>()) {
                 isRunning = false;
-    #ifdef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
                 emscripten_cancel_main_loop();
-    #endif
+#endif
                 window.close();
                 return;
             }
@@ -764,40 +903,77 @@ struct GalityApp {
             }
 
             // =================================================================
-            // 全域快捷鍵
+            // 全域快捷鍵（使用 InputBinding）
             // =================================================================
             if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
-                if (keyBtn->code == sf::Keyboard::Key::F12) {
+                // ⚠️ 截圖
+                if (InputBinding::matches("screenshot", keyBtn->code)) {
                     captureScreenshot();
                     continue;
                 }
 
-    #ifdef GALITY_DEV_BUILD
-                if (keyBtn->code == sf::Keyboard::Key::F1 ||
+#ifdef GALITY_DEV_BUILD
+                // ⚠️ DebugOverlay
+                if (InputBinding::matches("debugOverlay", keyBtn->code) ||
                     keyBtn->code == sf::Keyboard::Key::Grave) {
                     debugOverlay.toggle();
                     continue;
                 }
 
-                if (keyBtn->code == sf::Keyboard::Key::F2) {
+                // ⚠️ NodeGraphViewer
+                if (InputBinding::matches("nodeGraph", keyBtn->code)) {
                     if (debugOverlay.getIsVisible()) {
                         debugOverlay.toggle();
                     }
                     nodeGraphViewer.toggle();
                     continue;
                 }
-    #endif
+#endif
 
-                if (keyBtn->code == sf::Keyboard::Key::F5) {
+                // ⚠️ 快速存檔
+                if (InputBinding::matches("quickSave", keyBtn->code)) {
                     saveLoadUI.open(SaveLoadMode::Save, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
                                     [this](int slot) { saveToSlot(slot); },
                                     [this](int slot) { loadFromSlot(slot); });
                     continue;
                 }
-                if (keyBtn->code == sf::Keyboard::Key::F9) {
+
+                // ⚠️ 快速讀檔
+                if (InputBinding::matches("quickLoad", keyBtn->code)) {
                     saveLoadUI.open(SaveLoadMode::Load, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
                                     [this](int slot) { saveToSlot(slot); },
                                     [this](int slot) { loadFromSlot(slot); });
+                    continue;
+                }
+
+                // ⚠️ 歷史紀錄（但只在遊戲中，不在標題選單時）
+                if (InputBinding::matches("backlog", keyBtn->code) &&
+                    !titleMenu.isVisible() &&
+                    !settingsUI.getIsVisible() &&
+                    !saveLoadUI.isVisible()) {
+                    backlogUI.toggle();
+                    continue;
+                }
+
+                // ⚠️ 倒帶（Rollback）
+                if (InputBinding::matches("rollback", keyBtn->code) &&
+                    !titleMenu.isVisible() &&
+                    !settingsUI.getIsVisible() &&
+                    !saveLoadUI.isVisible() &&
+                    !backlogUI.isVisible()) {
+                    if (ConfigManager::config.save.enableRollback) {
+                        performRollback();
+                    }
+                    continue;
+                }
+
+                // ⚠️ 隱藏對話框
+                if (InputBinding::matches("hide", keyBtn->code) &&
+                    !titleMenu.isVisible() &&
+                    !settingsUI.getIsVisible() &&
+                    !saveLoadUI.isVisible() &&
+                    !backlogUI.isVisible()) {
+                    dialogueBox.setHiddenMode(!dialogueBox.isHiddenMode());
                     continue;
                 }
             }
@@ -810,7 +986,6 @@ struct GalityApp {
                     galleryUI.handleKeyPressed(keyBtn->code);
                     continue;
                 }
-                // ⚠️ 新增：滾輪滾動
                 if (const auto* wheelEvt = event->getIf<sf::Event::MouseWheelScrolled>()) {
                     if (wheelEvt->wheel == sf::Mouse::Wheel::Vertical) {
                         galleryUI.handleScroll(wheelEvt->delta);
@@ -834,6 +1009,7 @@ struct GalityApp {
             // SettingsUI
             // =================================================================
             if (settingsUI.getIsVisible()) {
+                // ===== 鍵盤 =====
                 if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
                     if (keyBtn->code == sf::Keyboard::Key::Escape) {
                         if (settingsUI.getConfirmVisible()) {
@@ -843,7 +1019,22 @@ struct GalityApp {
                         }
                         continue;
                     }
+
+                    // ⚠️ 上下鍵 / PageUp / PageDown / Home / End 滾動
+                    if (settingsUI.handleKeyPressed(keyBtn->code)) {
+                        continue;
+                    }
                 }
+
+                // ===== 滑鼠滾輪 =====
+                if (const auto* wheelEvt = event->getIf<sf::Event::MouseWheelScrolled>()) {
+                    if (wheelEvt->wheel == sf::Mouse::Wheel::Vertical) {
+                        settingsUI.handleScroll(wheelEvt->delta);
+                        continue;
+                    }
+                }
+
+                // ===== 滑鼠點擊 / 放開 / 移動 =====
                 if (const auto* mouseBtn = event->getIf<sf::Event::MouseButtonPressed>()) {
                     settingsUI.handleMouseButtonPressed(mouseBtn->button, logicalMousePosI);
                 }
@@ -877,7 +1068,7 @@ struct GalityApp {
                 continue;
             }
 
-    #ifdef GALITY_DEV_BUILD
+#ifdef GALITY_DEV_BUILD
             // =================================================================
             // NodeGraphViewer
             // =================================================================
@@ -940,7 +1131,7 @@ struct GalityApp {
                 }
                 continue;
             }
-    #endif
+#endif
 
             // =================================================================
             // TitleMenu
@@ -1017,32 +1208,31 @@ struct GalityApp {
                     settingsUI.setVisible(true);
                     continue;
                 }
-                if (keyBtn->code == sf::Keyboard::Key::Tab || keyBtn->code == sf::Keyboard::Key::H) {
-                    backlogUI.toggle();
-                }
-                if (keyBtn->code == sf::Keyboard::Key::Backspace) {
-                    performRollback();
-                }
-    #ifdef GALITY_DEV_BUILD
-                if (keyBtn->code == sf::Keyboard::Key::K) {
-                    if (ConfigManager::config.enablePostFX) {
-                        postFX.triggerShake(0.4f, 20.0f);
-                    }
-                }
-    #endif
             }
 
-            // 滾輪
+            // 滾輪（向上 = Rollback）
             if (const auto* wheelEvt = event->getIf<sf::Event::MouseWheelScrolled>()) {
                 if (wheelEvt->wheel == sf::Mouse::Wheel::Vertical) {
-                    if (wheelEvt->delta > 0.0f) {
+                    if (wheelEvt->delta > 0.0f &&
+                        ConfigManager::config.save.enableRollback) {
                         performRollback();
                     }
                 }
             }
 
+#ifdef GALITY_DEV_BUILD
+            if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
+                if (keyBtn->code == sf::Keyboard::Key::K) {
+                    if (ConfigManager::config.enablePostFX) {
+                        postFX.triggerShake(0.4f, 20.0f);
+                    }
+                }
+            }
+#endif
+
             if (!currentNode) continue;
 
+            // ===== 選擇節點 =====
             if (currentNode->type == NodeType::Choice) {
                 if (event->is<sf::Event::MouseMoved>()) {
                     choiceUI.updateHover(logicalMousePosF);
@@ -1051,9 +1241,9 @@ struct GalityApp {
                     if (mouseBtn->button == sf::Mouse::Button::Left) {
                         int selectedOption = choiceUI.handleMouseClick(logicalMousePosF);
                         if (selectedOption != -1) {
-                            // ⚠️ 音效：choice（選項確認）
                             audioManager.playSFX("choice");
 
+                            // 特殊處理：end_choice 節點
                             if (currentNode->id == "end_choice") {
                                 if (selectedOption == 0) {
                                     audioManager.stopBGM();
@@ -1061,9 +1251,9 @@ struct GalityApp {
                                     continue;
                                 } else if (selectedOption == 1) {
                                     isRunning = false;
-    #ifdef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
                                     emscripten_cancel_main_loop();
-    #endif
+#endif
                                     window.close();
                                     continue;
                                 }
@@ -1073,15 +1263,15 @@ struct GalityApp {
                         }
                     }
                 }
-            } else if (currentNode->type == NodeType::Dialogue) {
+            }
+            // ===== 對話節點 =====
+            else if (currentNode->type == NodeType::Dialogue) {
                 if (event->is<sf::Event::MouseMoved>()) {
                     dialogueBox.updateButtonHover(logicalMousePosF);
                 }
 
                 if (const auto* mouseBtn = event->getIf<sf::Event::MouseButtonPressed>()) {
                     if (mouseBtn->button == sf::Mouse::Button::Left) {
-                        // ⚠️ 音效：click（對話框按鈕點擊）
-                        // DialogueBox 內部處理，透過 callback
                         if (dialogueBox.handleButtonPress(logicalMousePosF)) {
                             continue;
                         }
@@ -1271,7 +1461,34 @@ struct GalityApp {
 
         handleEvents();
         update(deltaTime);
+        // ⚠️ 自動存檔
+        static float autoSaveTimer = 0.0f;
+        if (ConfigManager::config.save.autoSave && !titleMenu.isVisible()) {
+            autoSaveTimer += deltaTime;
+            if (autoSaveTimer >= ConfigManager::config.save.autoSaveInterval) {
+                autoSaveTimer = 0.0f;
+                if (executor.getCurrentNode()) {
+                    SaveSnapshot snapshot = executor.getCurrentPresentationState();
+                    snapshot.currentNodeId = executor.getCurrentNode()->id;
+                    snapshot.intFlags = blackboard.getAllInts();
+                    snapshot.cgImagePath = layerRenderer.getCurrentCG();
+                    AutoSaveManager::performAutoSave(snapshot);
+                }
+            }
+        } else {
+            autoSaveTimer = 0.0f;
+        }
         render();
+    }
+
+    unsigned int getLogicalWidth() const {
+        int scale = std::max(1, ConfigManager::config.renderScale);
+        return 1920u * static_cast<unsigned int>(scale);
+    }
+
+    unsigned int getLogicalHeight() const {
+        int scale = std::max(1, ConfigManager::config.renderScale);
+        return 1080u * static_cast<unsigned int>(scale);
     }
 
     // ========================================================================

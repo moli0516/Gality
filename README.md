@@ -6,7 +6,7 @@
 _Write in `.gality`. Customize in JSON. Extend in C++._
 _All three layers are yours._
 
-_C++17 · SFML 3.x · Zero GC · 48 MB footprint · Pure native vector UI_
+_C++17 · SFML 3.x · Zero GC · Pure native vector UI · No third-party GUI_
 
 _「有些東西會永遠留在原始碼裡。」_
 
@@ -67,7 +67,7 @@ Gality rejects both.
 ### For Engineers
 
 - **Zero-GC C++17 core** — No `shared_ptr` in hot paths, RAII everywhere
-- **~48 MB runtime** — Fits on a Raspberry Pi
+- **Lightweight runtime** — Fits on a Raspberry Pi
 - **Pure native vector UI** — No Dear ImGui, no Qt, no webview
 - **Generic LRU cache** — Textures and audio recycled by eviction policy
 - **XOR-encrypted VFS** — `data.pak` with O(1) offset lookups

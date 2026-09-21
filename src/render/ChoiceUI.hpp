@@ -7,6 +7,7 @@
 #include <memory>
 #include "../story/StoryNode.hpp"
 #include "../core/AssetPack.hpp"
+#include "../core/FontManager.hpp"
 #include "UITheme.hpp"
 #include "NineSliceSprite.hpp"
 
@@ -26,8 +27,7 @@ struct OptionButton {
 class ChoiceUI {
 private:
     std::vector<OptionButton> buttons;
-    sf::Font font;
-    std::vector<std::uint8_t> fontDataBuffer;
+    const sf::Font* fontPtr = nullptr;
     ChoiceUIStyle style;
 
     // ⚠️ 九宮格紋理
@@ -59,12 +59,13 @@ private:
 public:
     ChoiceUI() = default;
 
-    bool loadFont(const std::string& fontPath) {
-        fontDataBuffer.clear();
-        if (AssetPack::readFileFromPak(fontPath, fontDataBuffer, "data.pak") && !fontDataBuffer.empty()) {
-            return font.openFromMemory(fontDataBuffer.data(), fontDataBuffer.size());
+    bool loadFont(const std::string& /*fontPath*/) {
+        fontPtr = FontManager::instance().getFontPtr();
+        if (!fontPtr) {
+            std::cerr << "[ChoiceUI] Failed to get font from FontManager!" << std::endl;
+            return false;
         }
-        return font.openFromFile(fontPath);
+        return true;
     }
 
     void applyTheme(const ChoiceUIStyle& s) {
@@ -84,8 +85,13 @@ public:
     void setChoices(const std::vector<ChoiceOption>& options) {
         buttons.clear();
 
+        if (!fontPtr) {
+            std::cerr << "[ChoiceUI] Cannot set choices: font not loaded!" << std::endl;
+            return;
+        }
+
         for (size_t i = 0; i < options.size(); ++i) {
-            OptionButton btn(font);
+            OptionButton btn(*fontPtr);
 
             float posX = (1920.f - style.width) * 0.5f;
             float posY = style.startY + static_cast<float>(i) * (style.height + style.spacing);
@@ -125,7 +131,7 @@ public:
             }
 
             // 文字
-            btn.text.setFont(font);
+            btn.text.setFont(*fontPtr);
             btn.text.setCharacterSize(style.fontSize);
             btn.text.setFillColor(style.textColor);
 

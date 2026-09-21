@@ -166,7 +166,7 @@ For CJK (Chinese/Japanese/Korean) content:
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `posX` | float | 80 | X position (in 1920×1080 coordinate space) |
-| `posY` | float | 720 | Y position |
+| `posY` | float | 1080 | Y position |
 | `width` | float | 1760 | Box width |
 | `height` | float | 280 | Box height |
 | `bgColor` | [r,g,b,a] | [0,0,0,215] | Background color (fallback if no image) |
@@ -197,7 +197,7 @@ size. The engine automatically letterboxes to fit any resolution.
   │                              │
   │                              │
   │   ┌──────────────────┐       │
-  │   │ Dialogue box     │       │  ← Default: y=720, h=280
+  │   │ Dialogue box     │       │  ← Default: y=1080, h=280
   │   └──────────────────┘       │
   │                              │
 (0, 1080) ──────────────── (1920, 1080)

@@ -1,9 +1,75 @@
 {
-    "language": "zh-TW",
-    "availableLanguages": ["zh-TW"],
-    "bgmVolume": 71.0,
-    "masterVolume": 38.0,
+    "masterVolume": 100.0,
+    "bgmVolume": 80.0,
+    "voiceVolume": 100.0,
     "sfxVolume": 100.0,
-    "textSpeed": 0.03999999910593033,
-    "voiceVolume": 93.0
+
+    "enableDucking": true,
+    "duckingFactor": 0.65,
+
+    "enablePostFX": true,
+    "enableTransitions": true,
+    "particleCount": 150,
+    "enableVsync": true,
+    "targetFps": 60,
+
+    "brightness": 1.0,
+    "gamma": 1.0,
+    "transitionSoftness": 0.15,
+
+    "language": "zh-TW",
+    "availableLanguages": ["zh-TW", "en", "ja"],
+
+    "window": {
+        "width": 1920,
+        "height": 1080,
+        "resizable": true,
+        "fullscreen": true
+    },
+
+    "accessibility": {
+        "highContrast": false,
+        "reduceMotion": false,
+        "screenShakeScale": 1.0
+    },
+
+    "text": {
+        "autoSpeed": 1.5,
+        "skipInterval": 0.05,
+        "fontSize": 32.0,
+        "lineSpacing": 1.4,
+        "typingSpeed": 0.04,
+        "enableTextShadow": false,
+        "enableTextOutline": false,
+        "skipUnread": false,
+        "skipAfterChoice": true,
+        "textBackgroundOpacity": 215.0,
+        "dialogueBoxOpacity": 215.0
+    },
+
+    "save": {
+        "autoSave": true,
+        "autoSaveInterval": 300.0,
+        "maxAutoSaves": 3,
+        "enableRollback": true,
+        "rollbackSteps": 128
+    },
+
+    "features": {
+        "enableAchievements": true,
+        "enableGallery": true
+    },
+
+    "keyBindings": {
+        "quickSave": 0,
+        "quickLoad": 0,
+        "screenshot": 0,
+        "debugOverlay": 0,
+        "nodeGraph": 0,
+        "backlog": 0,
+        "rollback": 0,
+        "skip": 0,
+        "auto": 0,
+        "hide": 0
+    }
 }

@@ -101,6 +101,17 @@ public:
         return defaultFontName;
     }
 
+    const sf::Font* getFontPtr(const std::string& name = "") const {
+        std::string key = name.empty() ? defaultFontName : name;
+        auto it = fonts.find(key);
+        if (it != fonts.end()) return it->second.font.get();
+
+        auto defaultIt = fonts.find(defaultFontName);
+        if (defaultIt != fonts.end()) return defaultIt->second.font.get();
+
+        return nullptr;
+    }
+
 private:
     FontManager() = default;
     ~FontManager() = default;
