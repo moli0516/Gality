@@ -191,5 +191,5 @@ echo   All assets are packed into data.pak.
 echo ===================================================
 
 cd dist
-.\gality.exe
+start "" gality.exe
 pause

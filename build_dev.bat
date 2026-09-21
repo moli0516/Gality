@@ -251,5 +251,5 @@ echo ===================================================
 
 powershell -c "[console]::beep(800,200)" 2>nul
 cd dist-dev
-.\gality.exe
+start "" gality.exe
 pause

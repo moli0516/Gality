@@ -3,7 +3,7 @@
   "title": {
     "text": "GALITY ENGINE DEMO",
     "posX": -1,
-    "posY": 0,
+    "posY": 90,
     "fontSize": 120,
     "color": [255, 105, 180, 255]
   },
@@ -22,7 +22,7 @@
     "color": [180, 190, 210, 255]
   },
   "version": {
-    "text": "v0.4.0",
+    "text": "v0.1.0",
     "posX": 1850,
     "posY": 1040,
     "fontSize": 16,

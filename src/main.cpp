@@ -15,6 +15,7 @@
 #include <ctime>
 #include <iomanip>
 
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -23,6 +24,8 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #endif
+
+#include <nlohmann/json.hpp>
 
 #include "core/ConfigManager.hpp"
 #include "core/AssetPack.hpp"
@@ -167,6 +170,7 @@ struct GalityApp {
     std::optional<CharSlot> currentActiveSlot = CharSlot::Center;
 
     sf::Clock deltaClock;
+    sf::Color windowBgColor{20, 20, 30, 255};
     float currentFps = 60.0f;
     bool initialized = false;
     bool isRunning = true;
@@ -223,6 +227,8 @@ struct GalityApp {
 
             window.setFramerateLimit(ConfigManager::config.targetFps);
             window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
+
+            applyAppConfig();
 
             letterboxView = calculateLetterboxView(window.getSize());
 
@@ -435,6 +441,14 @@ struct GalityApp {
         galleryUI.setSFXCallback(sfxCallback);
         transitionSystem.setSFXCallback(sfxCallback);
 
+        saveLoadUI.setDeleteCallback([this](int slot) {
+            notificationUI.show(
+                NotificationUI::Type::Warning,
+                "已刪除存檔",
+                "Slot " + std::to_string(slot)
+            );
+        });
+
         // ====================================================================
         // 15. TitleMenu 配置與動作
         // ====================================================================
@@ -512,6 +526,68 @@ struct GalityApp {
             std::cerr << "[Screenshot] Error: " << e.what() << std::endl;
         }
     #endif
+    }
+
+        // ========================================================================
+    // 套用 app.json 設定（視窗標題、圖示、背景色）
+    // ========================================================================
+    void applyAppConfig() {
+        std::string appPayload;
+        std::string windowTitle = "Gality Engine";
+        std::string iconPath = "";
+        sf::Color bgColor(20, 20, 30, 255);
+
+        if (AssetPack::readTextFile("assets/config/app.json", appPayload, "data.pak")) {
+            try {
+                auto appJson = nlohmann::json::parse(appPayload);
+
+                windowTitle = appJson.value("windowTitle", "Gality Engine");
+                iconPath = appJson.value("windowIcon", "");
+
+                if (appJson.contains("windowBackgroundColor") &&
+                    appJson["windowBackgroundColor"].is_array() &&
+                    appJson["windowBackgroundColor"].size() >= 4) {
+                    const auto& arr = appJson["windowBackgroundColor"];
+                    bgColor = sf::Color(
+                        static_cast<std::uint8_t>(arr[0].get<int>()),
+                        static_cast<std::uint8_t>(arr[1].get<int>()),
+                        static_cast<std::uint8_t>(arr[2].get<int>()),
+                        static_cast<std::uint8_t>(arr[3].get<int>())
+                    );
+                }
+            } catch (const std::exception& e) {
+                std::cerr << "[Boot] app.json parse error: " << e.what() << std::endl;
+            }
+        } else {
+            std::cout << "[Boot] app.json not found, using defaults." << std::endl;
+        }
+
+        // ===== 設定視窗標題 =====
+        window.setTitle(sf::String::fromUtf8(windowTitle.begin(), windowTitle.end()));
+        std::cout << "[Boot] Window title: " << windowTitle << std::endl;
+
+        // ===== 設定視窗圖示（工作列 + Alt+Tab）=====
+        if (!iconPath.empty()) {
+            sf::Image icon;
+            std::vector<std::uint8_t> iconBytes;
+
+            bool loaded = false;
+            if (AssetPack::readFileFromPak(iconPath, iconBytes, "data.pak") && !iconBytes.empty()) {
+                loaded = icon.loadFromMemory(iconBytes.data(), iconBytes.size());
+            } else {
+                loaded = icon.loadFromFile(iconPath);
+            }
+
+            if (loaded) {
+                window.setIcon(icon.getSize(), icon.getPixelsPtr());
+                std::cout << "[Boot] Window icon set: " << iconPath << std::endl;
+            } else {
+                std::cerr << "[Boot] Failed to load icon: " << iconPath << std::endl;
+            }
+        }
+
+        // ===== 記住背景色（供 render 使用）=====
+        windowBgColor = bgColor;
     }
 
     // ========================================================================
@@ -769,6 +845,7 @@ struct GalityApp {
             window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
         }
 
+
         // ====================================================================
         // 2. 對話框
         // ====================================================================
@@ -800,19 +877,60 @@ struct GalityApp {
         // 存讀檔
         // ========================================================================
     void saveToSlot(int slotIndex) {
-        #ifndef __EMSCRIPTEN__
-            std::string filePath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
-            if (!executor.getCurrentNode()) return;
+#ifndef __EMSCRIPTEN__
+        std::string filePath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
+        if (!executor.getCurrentNode()) return;
 
-            SaveSnapshot snapshot = executor.getCurrentPresentationState();
-            snapshot.currentNodeId = executor.getCurrentNode()->id;
-            snapshot.intFlags = blackboard.getAllInts();
-            snapshot.cgImagePath = layerRenderer.getCurrentCG();    // ⚠️ 新增：確保 CG 被存進快照
-            SaveManager::saveGame(filePath, snapshot);
-            audioManager.playSFX("save");
-            std::cout << "[Save] Slot " << slotIndex << std::endl;
-        #endif
+        SaveSnapshot snapshot = executor.getCurrentPresentationState();
+        snapshot.currentNodeId = executor.getCurrentNode()->id;
+        snapshot.intFlags = blackboard.getAllInts();
+        snapshot.cgImagePath = layerRenderer.getCurrentCG();
+        SaveManager::saveGame(filePath, snapshot);
+        audioManager.playSFX("save");
+
+        // ====================================================================
+        // ⚠️ 縮圖：用 RenderTexture downscale 到 480×270
+        // ====================================================================
+        constexpr unsigned int THUMB_W = 480;
+        constexpr unsigned int THUMB_H = 270;
+
+        sf::RenderTexture thumbBuffer;
+        if (thumbBuffer.resize(sf::Vector2u(THUMB_W, THUMB_H))) {
+            sf::Sprite fullSprite(compositeBuffer.getTexture());
+
+            auto bufSize = compositeBuffer.getSize();
+            if (bufSize.x > 0 && bufSize.y > 0) {
+                fullSprite.setScale(sf::Vector2f(
+                    static_cast<float>(THUMB_W) / static_cast<float>(bufSize.x),
+                    static_cast<float>(THUMB_H) / static_cast<float>(bufSize.y)
+                ));
+            }
+
+            thumbBuffer.clear(sf::Color::Black);
+            thumbBuffer.draw(fullSprite);
+            thumbBuffer.display();
+
+            std::string thumbPath = "saves/slot_" + std::to_string(slotIndex) + ".png";
+            if (thumbBuffer.getTexture().copyToImage().saveToFile(thumbPath)) {
+                std::cout << "[Save] Thumbnail (" << THUMB_W << "x" << THUMB_H
+                          << ") saved: " << thumbPath << std::endl;
+            } else {
+                std::cerr << "[Save] Failed to save thumbnail: " << thumbPath << std::endl;
+            }
         }
+
+        // ====================================================================
+        // ⚠️ 顯示存檔通知
+        // ====================================================================
+        notificationUI.show(
+            NotificationUI::Type::Info,
+            "已存檔",
+            "Slot " + std::to_string(slotIndex)
+        );
+
+        std::cout << "[Save] Slot " << slotIndex << std::endl;
+#endif
+    }
 
     void loadFromSlot(int slotIndex) {
     #ifndef __EMSCRIPTEN__
@@ -859,6 +977,11 @@ struct GalityApp {
         if (loadedNode && !loadedNode->voicePath.empty()) {
             audioManager.playVoice(loadedNode->voicePath, currentActiveSlot);
         }
+        notificationUI.show(
+            NotificationUI::Type::Info,
+            "已讀取",
+            "Slot " + std::to_string(slotIndex)
+        );
         std::cout << "[Load] Slot " << slotIndex << std::endl;
     #endif
     }
@@ -1422,7 +1545,7 @@ struct GalityApp {
         transitionSystem.draw(compositeBuffer, sceneBuffer);
         compositeBuffer.display();
 
-        window.clear(sf::Color::Black);
+        window.clear(windowBgColor);
         window.setView(letterboxView);
 
         postFX.applyAndDraw(window, compositeBuffer);
@@ -1462,6 +1585,7 @@ struct GalityApp {
         handleEvents();
         update(deltaTime);
         // ⚠️ 自動存檔
+                // ⚠️ 自動存檔（含縮圖）
         static float autoSaveTimer = 0.0f;
         if (ConfigManager::config.save.autoSave && !titleMenu.isVisible()) {
             autoSaveTimer += deltaTime;
@@ -1472,7 +1596,16 @@ struct GalityApp {
                     snapshot.currentNodeId = executor.getCurrentNode()->id;
                     snapshot.intFlags = blackboard.getAllInts();
                     snapshot.cgImagePath = layerRenderer.getCurrentCG();
-                    AutoSaveManager::performAutoSave(snapshot);
+
+                    // ⚠️ 傳入 compositeBuffer 以存縮圖
+                    AutoSaveManager::performAutoSave(snapshot, &compositeBuffer);
+
+                    // ⚠️ 通知玩家
+                    notificationUI.show(
+                        NotificationUI::Type::Info,
+                        "自動存檔",
+                        executor.getCurrentNode()->id
+                    );
                 }
             }
         } else {
@@ -1514,6 +1647,14 @@ struct GalityApp {
 // 主程式入口
 // ============================================================================
 int main() {
+    #ifndef GALITY_DEV_BUILD
+    #ifdef _WIN32
+        // ⚠️ 隱藏 console（僅發行版）
+        if (GetConsoleWindow() != nullptr) {
+            FreeConsole();
+        }
+    #endif
+    #endif
     GalityApp app;
 
     if (!app.initialize()) {

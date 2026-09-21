@@ -1,0 +1,13 @@
+{
+    "windowTitle": "Gality Engine — A Narrative Engine Demo",
+    "windowIcon": "assets/ui/app_icon.png",
+    "windowBackgroundColor": [20, 20, 30, 255],
+
+    "_comment_exe": "以下欄位僅影響編譯時嵌入的 EXE 資源（需搭配 resources.rc）",
+    "exeCompanyName": "Your Studio",
+    "exeFileDescription": "Gality Engine — A Narrative Engine Demo",
+    "exeFileVersion": "0.3.0.0",
+    "exeProductName": "Gality Engine",
+    "exeProductVersion": "0.3.0",
+    "exeCopyright": "MIT License"
+}

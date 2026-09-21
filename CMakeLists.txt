@@ -48,7 +48,15 @@ find_package(nlohmann_json CONFIG REQUIRED)
 # 收集原始碼
 # ============================================================================
 file(GLOB_RECURSE SOURCES "src/*.cpp")
-add_executable(${PROJECT_NAME} ${SOURCES})
+
+# ============================================================================
+# Windows Resources（icon + version info）
+# ============================================================================
+if (WIN32 AND NOT EMSCRIPTEN)
+    set(APP_RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/resources.rc")
+endif()
+
+add_executable(${PROJECT_NAME} ${SOURCES} ${APP_RESOURCES})
 
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 

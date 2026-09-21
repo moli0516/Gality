@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <iostream>
 #include <chrono>
+#include <sstream>
+#include <iomanip>
+#include <SFML/Graphics.hpp>
 #include "ConfigManager.hpp"
 #include "SaveManager.hpp"
 
@@ -29,49 +32,99 @@ public:
         return false;
     }
 
-    // 強制重置計時器
+    // 強制重置計時器（供外部呼叫，例如讀檔後）
     static void resetTimer() {
-        // 使用 static 內部變數無法從外部重置，改用檔案級靜態
-        // 這裡設計成由呼叫者自行控制
+        // static 變數無法從外部重置，這個方法保留給未來實作
+        // 目前設計由呼叫者自行控制觸發時機
     }
 
-    // 執行自動存檔
-    static bool performAutoSave(SaveSnapshot snapshot) {
+    // ========================================================================
+    // 執行自動存檔（含縮圖）
+    // ========================================================================
+    static bool performAutoSave(SaveSnapshot snapshot,
+                                 const sf::RenderTexture* compositeBuffer = nullptr) {
         if (!ConfigManager::config.save.autoSave) return false;
 
-        // 輪替既有存檔：autosave_3 -> autosave_4（刪除）, autosave_2 -> autosave_3, ...
         int maxSlots = ConfigManager::config.save.maxAutoSaves;
         if (maxSlots <= 0) maxSlots = 1;
 
-        // 刪除最舊的（編號最大的）
-        std::string oldestPath = "saves/autosave_" + std::to_string(maxSlots) + ".json";
-        if (fs::exists(oldestPath)) {
-            std::error_code ec;
-            fs::remove(oldestPath, ec);
-        }
+        std::error_code ec;
 
-        // 往後推移
+        // ===== 1. 刪除最舊的存檔（編號最大的）=====
+        std::string oldestJson = "saves/autosave_" + std::to_string(maxSlots) + ".json";
+        std::string oldestPng  = "saves/autosave_" + std::to_string(maxSlots) + ".png";
+        if (fs::exists(oldestJson)) fs::remove(oldestJson, ec);
+        if (fs::exists(oldestPng))  fs::remove(oldestPng, ec);
+
+        // ===== 2. 往後推移 =====
         for (int i = maxSlots - 1; i >= 1; --i) {
-            std::string src = "saves/autosave_" + std::to_string(i) + ".json";
-            std::string dst = "saves/autosave_" + std::to_string(i + 1) + ".json";
-            if (fs::exists(src)) {
-                std::error_code ec;
-                fs::rename(src, dst, ec);
+            std::string srcJson = "saves/autosave_" + std::to_string(i) + ".json";
+            std::string dstJson = "saves/autosave_" + std::to_string(i + 1) + ".json";
+            std::string srcPng  = "saves/autosave_" + std::to_string(i) + ".png";
+            std::string dstPng  = "saves/autosave_" + std::to_string(i + 1) + ".png";
+
+            if (fs::exists(srcJson)) {
+                fs::rename(srcJson, dstJson, ec);
+                if (ec) {
+                    std::cerr << "[AutoSave] Rename failed: " 
+                              << srcJson << " -> " << dstJson 
+                              << " (" << ec.message() << ")" << std::endl;
+                }
+            }
+            if (fs::exists(srcPng)) {
+                fs::rename(srcPng, dstPng, ec);
             }
         }
 
-        // 寫入最新
+        // ===== 3. 寫入最新存檔 =====
         std::string newPath = "saves/autosave_1.json";
         snapshot.updateTimestamp();
+
         bool ok = SaveManager::saveGame(newPath, snapshot);
 
-        if (ok) {
-            std::cout << "[AutoSave] Saved to " << newPath << std::endl;
+        if (!ok) {
+            std::cerr << "[AutoSave] Failed to save: " << newPath << std::endl;
+            return false;
         }
-        return ok;
+
+        // ===== 4. 寫入縮圖 =====
+        if (compositeBuffer != nullptr) {
+            constexpr unsigned int THUMB_W = 480;
+            constexpr unsigned int THUMB_H = 270;
+
+            sf::RenderTexture thumbBuffer;
+            if (thumbBuffer.resize(sf::Vector2u(THUMB_W, THUMB_H))) {
+                sf::Sprite fullSprite(compositeBuffer->getTexture());
+
+                auto bufSize = compositeBuffer->getSize();
+                if (bufSize.x > 0 && bufSize.y > 0) {
+                    fullSprite.setScale(sf::Vector2f(
+                        static_cast<float>(THUMB_W) / static_cast<float>(bufSize.x),
+                        static_cast<float>(THUMB_H) / static_cast<float>(bufSize.y)
+                    ));
+                }
+
+                thumbBuffer.clear(sf::Color::Black);
+                thumbBuffer.draw(fullSprite);
+                thumbBuffer.display();
+
+                std::string thumbPath = "saves/autosave_1.png";
+                if (thumbBuffer.getTexture().copyToImage().saveToFile(thumbPath)) {
+                    std::cout << "[AutoSave] Thumbnail saved: " << thumbPath << std::endl;
+                } else {
+                    std::cerr << "[AutoSave] Failed to save thumbnail: " 
+                              << thumbPath << std::endl;
+                }
+            }
+        }
+
+        std::cout << "[AutoSave] Saved to " << newPath << std::endl;
+        return true;
     }
 
+    // ========================================================================
     // 列出所有自動存檔
+    // ========================================================================
     static std::vector<std::string> listAutoSaves() {
         std::vector<std::string> result;
         int maxSlots = ConfigManager::config.save.maxAutoSaves;
@@ -82,5 +135,20 @@ public:
             }
         }
         return result;
+    }
+
+    // ========================================================================
+    // 刪除所有自動存檔（供「清除進度」功能使用）
+    // ========================================================================
+    static void clearAll() {
+        std::error_code ec;
+        int maxSlots = ConfigManager::config.save.maxAutoSaves;
+        for (int i = 1; i <= maxSlots; ++i) {
+            std::string jsonPath = "saves/autosave_" + std::to_string(i) + ".json";
+            std::string pngPath  = "saves/autosave_" + std::to_string(i) + ".png";
+            if (fs::exists(jsonPath)) fs::remove(jsonPath, ec);
+            if (fs::exists(pngPath))  fs::remove(pngPath, ec);
+        }
+        std::cout << "[AutoSave] Cleared all auto-saves." << std::endl;
     }
 };

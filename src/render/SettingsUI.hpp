@@ -540,7 +540,7 @@ private:
         }
 
         // ===== Confirm Dialog =====
-        float cbW = 520.0f;
+        float cbW = 600.0f;
         float cbH = 220.0f;
         float cbX = (winW - cbW) * 0.5f;
         float cbY = (winH - cbH) * 0.5f;
