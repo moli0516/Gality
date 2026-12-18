@@ -88,6 +88,11 @@ are created only when you edit them.
 The preview renders the real UI classes using the in-memory theme, so edits
 appear immediately.
 
+- **Preview toggles** — show/hide each sample layer: `Show dialogue`,
+  `Show choices`, `Show corner notification`, `Show chapter notification`.
+  The chapter notification is off by default so its full-screen overlay does
+  not dim the other samples. Selecting an element in the left list turns that
+  element's sample layer on automatically.
 - **Click** an element to select it (also selects it in the left list).
 - **Drag** inside the selection to move it.
 - **Drag a handle** to resize it.

@@ -65,6 +65,9 @@ private:
 
         if (geometry.quads.empty()) return;
 
+        // SFML 3's default RenderStates coordinate type is Pixels.
+        const float texW = params.textureWidth;
+        const float texH = params.textureHeight;
         vertices.resize(geometry.quads.size() * 6);
         std::size_t vi = 0;
         for (const auto& q : geometry.quads) {
@@ -77,10 +80,10 @@ private:
             const sf::Vector2f p10(x1, y0);
             const sf::Vector2f p11(x1, y1);
             const sf::Vector2f p01(x0, y1);
-            const sf::Vector2f uv00(q.u0, q.v0);
-            const sf::Vector2f uv10(q.u1, q.v0);
-            const sf::Vector2f uv11(q.u1, q.v1);
-            const sf::Vector2f uv01(q.u0, q.v1);
+            const sf::Vector2f uv00(q.u0 * texW, q.v0 * texH);
+            const sf::Vector2f uv10(q.u1 * texW, q.v0 * texH);
+            const sf::Vector2f uv11(q.u1 * texW, q.v1 * texH);
+            const sf::Vector2f uv01(q.u0 * texW, q.v1 * texH);
 
             vertices[vi++] = sf::Vertex{p00, tint, uv00};
             vertices[vi++] = sf::Vertex{p01, tint, uv01};

@@ -213,6 +213,13 @@ private:
     float snapGrid = 8.0f;
     sf::FloatRect snapToggleRect;
 
+    // Preview layer toggles (chapter notification off by default)
+    bool showDialoguePreview = true;
+    bool showChoicesPreview = true;
+    bool showCornerNotificationPreview = true;
+    bool showChapterNotificationPreview = false;
+    std::array<sf::FloatRect, 4> previewToggleBounds;
+
     bool dragActive = false;
     std::string dragElement;
     HandleKind dragHandle = HandleKind::None;
@@ -654,6 +661,7 @@ private:
             return;
         }
 
+        ensurePreviewSampleForElement(hit);
         if (hit != selectedElement) {
             selectedElement = hit;
             inspectorScroll = 0.0f;
@@ -793,6 +801,13 @@ private:
         snapToggleRect = editorui::makeRect(centerPanel.position.x + centerPanel.size.x - 150.0f,
                                             22.0f, 18.0f, 18.0f);
 
+        const float toggleWidth = (centerPanel.size.x - 36.0f) / 4.0f;
+        for (int i = 0; i < 4; ++i) {
+            previewToggleBounds[i] = editorui::makeRect(
+                centerPanel.position.x + 18.0f + static_cast<float>(i) * toggleWidth,
+                66.0f, toggleWidth - 8.0f, 24.0f);
+        }
+
         inspectorContentRect = editorui::makeRect(
             rightPanel.position.x + 16.0f,
             kContentTop,
@@ -881,10 +896,18 @@ private:
             }
         }
 
-        previewDialogueBox.draw(previewBuffer);
-        previewChoiceUI.draw(previewBuffer);
-        previewChapterNotification.draw(previewBuffer);
-        previewCornerNotification.draw(previewBuffer);
+        if (showDialoguePreview) {
+            previewDialogueBox.draw(previewBuffer);
+        }
+        if (showChoicesPreview) {
+            previewChoiceUI.draw(previewBuffer);
+        }
+        if (showChapterNotificationPreview) {
+            previewChapterNotification.draw(previewBuffer);
+        }
+        if (showCornerNotificationPreview) {
+            previewCornerNotification.draw(previewBuffer);
+        }
         previewBuffer.display();
         previewNeedsRedraw = false;
     }
@@ -892,6 +915,30 @@ private:
     void markDocumentChanged() {
         previewNeedsRebuild = true;
         rowsDirty = true;
+    }
+
+    void ensurePreviewSampleForElement(const std::string& id) {
+        bool changed = false;
+        if (id == "choiceUI" && !showChoicesPreview) {
+            showChoicesPreview = true;
+            changed = true;
+        }
+        if ((id == "dialogueBox" || id == "nameBox" || id == "dialogueButtons") &&
+            !showDialoguePreview) {
+            showDialoguePreview = true;
+            changed = true;
+        }
+        if (id == "notificationCorner" && !showCornerNotificationPreview) {
+            showCornerNotificationPreview = true;
+            changed = true;
+        }
+        if (id == "notificationChapter" && !showChapterNotificationPreview) {
+            showChapterNotificationPreview = true;
+            changed = true;
+        }
+        if (changed) {
+            previewNeedsRedraw = true;
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -1666,6 +1713,7 @@ private:
                 selectedElement = item.id;
                 inspectorScroll = 0.0f;
                 openDropdownPath.clear();
+                ensurePreviewSampleForElement(item.id);
                 rebuildRows();
                 return true;
             }
@@ -1676,6 +1724,17 @@ private:
                                120.0f, snapToggleRect.size.y).contains(mousePos)) {
             snapToGrid = !snapToGrid;
             return true;
+        }
+
+        for (int i = 0; i < 4; ++i) {
+            if (previewToggleBounds[i].contains(mousePos)) {
+                if (i == 0) showDialoguePreview = !showDialoguePreview;
+                else if (i == 1) showChoicesPreview = !showChoicesPreview;
+                else if (i == 2) showCornerNotificationPreview = !showCornerNotificationPreview;
+                else showChapterNotificationPreview = !showChapterNotificationPreview;
+                previewNeedsRedraw = true;
+                return true;
+            }
         }
 
         if (previewDisplayRect.contains(mousePos)) {
@@ -1997,6 +2056,23 @@ private:
                                         snapToggleRect.position.y + 1.0f),
                            13, sf::Color(195, 205, 225, 255));
 
+        const char* toggleLabels[4] = {
+            "Show dialogue", "Show choices",
+            "Show corner notification", "Show chapter notification"
+        };
+        const bool toggleStates[4] = {
+            showDialoguePreview, showChoicesPreview,
+            showCornerNotificationPreview, showChapterNotificationPreview
+        };
+        for (int i = 0; i < 4; ++i) {
+            const sf::FloatRect& b = previewToggleBounds[i];
+            editorui::drawCheckbox(target, editorui::makeRect(b.position.x, b.position.y + 2.0f, 18.0f, 18.0f),
+                                   toggleStates[i]);
+            editorui::drawText(target, f, toggleLabels[i],
+                               sf::Vector2f(b.position.x + 24.0f, b.position.y + 3.0f),
+                               13, sf::Color(195, 205, 225, 255));
+        }
+
         if (previewBufferReady) {
             sf::Sprite sprite(previewBuffer.getTexture());
             sprite.setScale(sf::Vector2f(previewDisplayRect.size.x / 1920.0f,
@@ -2056,13 +2132,18 @@ private:
 
         sf::VertexArray va(sf::PrimitiveType::Triangles, result.quads.size() * 6);
         std::size_t vi = 0;
+        const float texW = p.textureWidth;
+        const float texH = p.textureHeight;
         for (const auto& q : result.quads) {
             const float x0 = offsetX + q.x * scale;
             const float y0 = offsetY + q.y * scale;
             const float x1 = offsetX + (q.x + q.width) * scale;
             const float y1 = offsetY + (q.y + q.height) * scale;
             const sf::Vector2f p00(x0, y0), p10(x1, y0), p11(x1, y1), p01(x0, y1);
-            const sf::Vector2f uv00(q.u0, q.v0), uv10(q.u1, q.v0), uv11(q.u1, q.v1), uv01(q.u0, q.v1);
+            const sf::Vector2f uv00(q.u0 * texW, q.v0 * texH),
+                                 uv10(q.u1 * texW, q.v0 * texH),
+                                 uv11(q.u1 * texW, q.v1 * texH),
+                                 uv01(q.u0 * texW, q.v1 * texH);
             va[vi++] = sf::Vertex{p00, sf::Color::White, uv00};
             va[vi++] = sf::Vertex{p01, sf::Color::White, uv01};
             va[vi++] = sf::Vertex{p11, sf::Color::White, uv11};

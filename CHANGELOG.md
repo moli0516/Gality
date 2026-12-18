@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sf::VertexArray` (one draw call, lazy rebuild) with pixel snapping,
   half-texel UV inset, border clamping/scaling for undersized targets, and
   real `getGlobalBounds()` reporting
+- **Fixed** — nine-slice sprites rendered blank after the revamp because
+  SFML 3 expects texture coordinates in texture pixels by default; the Dev
+  editor preview also gained layer toggles (chapter notification off by default)
 - **Optional config keys** — `edgeMode` (`stretch`|`tile`), `centerMode`
   (`stretch`|`tile`), `pixelSnap` (default `true`) and `pixelScale`
   (default `1.0`); existing `ui_theme.json` files work unchanged
