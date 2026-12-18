@@ -202,6 +202,15 @@ private:
     sf::FloatRect nineDragImageRect;
     sf::Vector2u nineDragTextureSize{0, 0};
 
+    // Dialogue/name text padding handle drag
+    bool padDragActive = false;
+    std::string padDragElement;
+    HandleKind padDragHandle = HandleKind::None;
+    sf::Vector2f padDragStartDesign{0.0f, 0.0f};
+    sf::FloatRect padDragOuterRect;
+    std::array<double, 4> padDragStartValues{0.0, 0.0, 0.0, 0.0};
+    bool padDragUndoPushed = false;
+
     // Dropdown
     std::string openDropdownPath;
     sf::FloatRect dropdownAnchorRect;
@@ -408,6 +417,89 @@ private:
         }
         const float totalWidth = enabledCount * buttonWidth + (enabledCount - 1) * spacing;
         return editorui::makeRect(baseX - totalWidth - 8.0f, baseY, totalWidth, buttonHeight);
+    }
+
+    static std::string paddingBaseFor(const std::string& id) {
+        return id == "nameBox" ? "dialogueBox.nameBox.text.padding."
+                               : "dialogueBox.text.padding.";
+    }
+
+    std::array<double, 4> paddingDefaultsFor(const std::string& id) const {
+        if (id == "nameBox") return {15.0, 8.0, 15.0, 8.0};
+        return {25.0, 25.0, 25.0, 25.0};
+    }
+
+    std::array<double, 4> paddingValuesFor(const std::string& id) const {
+        const std::string base = paddingBaseFor(id);
+        const auto def = paddingDefaultsFor(id);
+        return {
+            doc.getNumber(base + "left", def[0]),
+            doc.getNumber(base + "top", def[1]),
+            doc.getNumber(base + "right", def[2]),
+            doc.getNumber(base + "bottom", def[3])
+        };
+    }
+
+    sf::FloatRect textAreaRectFor(const std::string& id) const {
+        const auto g = geometryForElement(id);
+        const auto pad = paddingValuesFor(id);
+        const float l = static_cast<float>(std::max(0.0, pad[0]));
+        const float t = static_cast<float>(std::max(0.0, pad[1]));
+        const float r = static_cast<float>(std::max(0.0, pad[2]));
+        const float b = static_cast<float>(std::max(0.0, pad[3]));
+        const float w = std::max(0.0f, g.rect.size.x - l - r);
+        const float h = std::max(0.0f, g.rect.size.y - t - b);
+        return editorui::makeRect(g.rect.position.x + l, g.rect.position.y + t, w, h);
+    }
+
+    static std::vector<std::pair<HandleKind, sf::Vector2f>> paddingHandleCenters(const sf::FloatRect& r) {
+        return {
+            {HandleKind::W, sf::Vector2f(r.position.x, r.position.y + r.size.y * 0.5f)},
+            {HandleKind::E, sf::Vector2f(r.position.x + r.size.x, r.position.y + r.size.y * 0.5f)},
+            {HandleKind::N, sf::Vector2f(r.position.x + r.size.x * 0.5f, r.position.y)},
+            {HandleKind::S, sf::Vector2f(r.position.x + r.size.x * 0.5f, r.position.y + r.size.y)}
+        };
+    }
+
+    HandleKind hitTestPaddingHandle(sf::Vector2f designPoint, const sf::FloatRect& area) const {
+        if (previewDisplayRect.size.x <= 0.0f) return HandleKind::None;
+        const float panelScale = previewDisplayRect.size.x / 1920.0f;
+        const float tolerance = 10.0f / std::max(0.01f, panelScale);
+        for (const auto& [kind, center] : paddingHandleCenters(area)) {
+            if (std::abs(designPoint.x - center.x) <= tolerance &&
+                std::abs(designPoint.y - center.y) <= tolerance) {
+                return kind;
+            }
+        }
+        return HandleKind::None;
+    }
+
+    void drawDashedRect(sf::RenderTarget& target, const sf::FloatRect& r,
+                        sf::Color color, float thickness) const {
+        const float dash = 8.0f;
+        const float gap = 5.0f;
+        auto drawHorizontal = [&](float y) {
+            for (float x = r.position.x; x < r.position.x + r.size.x; x += dash + gap) {
+                const float w = std::min(dash, r.position.x + r.size.x - x);
+                if (w > 0.1f) {
+                    editorui::drawRect(target, editorui::makeRect(x, y - thickness * 0.5f, w, thickness),
+                                       color);
+                }
+            }
+        };
+        auto drawVertical = [&](float x) {
+            for (float y = r.position.y; y < r.position.y + r.size.y; y += dash + gap) {
+                const float h = std::min(dash, r.position.y + r.size.y - y);
+                if (h > 0.1f) {
+                    editorui::drawRect(target, editorui::makeRect(x - thickness * 0.5f, y, thickness, h),
+                                       color);
+                }
+            }
+        };
+        drawHorizontal(r.position.y);
+        drawHorizontal(r.position.y + r.size.y);
+        drawVertical(r.position.x);
+        drawVertical(r.position.x + r.size.x);
     }
 
     ElementGeometry geometryForElement(const std::string& id) const {
@@ -639,9 +731,79 @@ private:
         }
     }
 
+    void beginPaddingDrag(const std::string& id, HandleKind handle,
+                          sf::Vector2f designPos) {
+        padDragActive = true;
+        padDragElement = id;
+        padDragHandle = handle;
+        padDragStartDesign = designPos;
+        padDragOuterRect = geometryForElement(id).rect;
+        padDragStartValues = paddingValuesFor(id);
+        padDragUndoPushed = false;
+    }
+
+    bool applyPaddingDrag(sf::Vector2f designPos) {
+        if (!padDragActive || !padDragOuterRect.size.x || !padDragOuterRect.size.y) return false;
+        const float dx = designPos.x - padDragStartDesign.x;
+        const float dy = designPos.y - padDragStartDesign.y;
+        const float outerW = padDragOuterRect.size.x;
+        const float outerH = padDragOuterRect.size.y;
+        const float minAreaX = std::min(8.0f, std::max(1.0f, outerW * 0.5f));
+        const float minAreaY = std::min(8.0f, std::max(1.0f, outerH * 0.5f));
+
+        double left = padDragStartValues[0];
+        double top = padDragStartValues[1];
+        double right = padDragStartValues[2];
+        double bottom = padDragStartValues[3];
+
+        auto clampToOuter = [](double v, double maxV) {
+            return std::clamp(std::round(v), 0.0, std::max(0.0, maxV));
+        };
+
+        if (padDragHandle == HandleKind::W) {
+            left = clampToOuter(left + dx, static_cast<double>(outerW) - right - minAreaX);
+        } else if (padDragHandle == HandleKind::E) {
+            right = clampToOuter(right - dx, static_cast<double>(outerW) - left - minAreaX);
+        } else if (padDragHandle == HandleKind::N) {
+            top = clampToOuter(top + dy, static_cast<double>(outerH) - bottom - minAreaY);
+        } else if (padDragHandle == HandleKind::S) {
+            bottom = clampToOuter(bottom - dy, static_cast<double>(outerH) - top - minAreaY);
+        } else {
+            return false;
+        }
+
+        const std::string base = paddingBaseFor(padDragElement);
+        const char* sides[4] = {"left", "top", "right", "bottom"};
+        const double values[4] = {left, top, right, bottom};
+        const auto startVals = padDragStartValues;
+        bool changed = false;
+        for (int i = 0; i < 4; ++i) {
+            if (std::abs(values[i] - startVals[i]) < 1e-4) continue;
+            const double current = doc.getNumber(base + sides[i], values[i]);
+            if (std::abs(current - values[i]) < 1e-4) continue;
+            if (!padDragUndoPushed) {
+                doc.pushUndo();
+                padDragUndoPushed = true;
+            }
+            doc.setNumber(base + sides[i], values[i], false);
+            changed = true;
+        }
+        if (changed) markDocumentChanged();
+        return changed;
+    }
+
     void handlePreviewMousePressed(sf::Vector2f panelPos) {
         // All preview coordinate conversion goes through mapPreviewPanelToDesign.
         const sf::Vector2f designPos = panelToPreviewDesign(panelPos);
+
+        if (selectedElement == "dialogueBox" || selectedElement == "nameBox") {
+            const sf::FloatRect area = textAreaRectFor(selectedElement);
+            const HandleKind padHandle = hitTestPaddingHandle(designPos, area);
+            if (padHandle != HandleKind::None) {
+                beginPaddingDrag(selectedElement, padHandle, designPos);
+                return;
+            }
+        }
 
         if (!selectedElement.empty()) {
             const auto g = geometryForElement(selectedElement);
@@ -1079,10 +1241,41 @@ private:
             rows.push_back(makeNumber("Height", "dialogueBox.height", 280.0, false, 1.0));
             rows.push_back(makeColor("Background", "dialogueBox.bgColor", {0, 0, 0, 215}));
             rows.push_back(makeColor("Border", "dialogueBox.borderColor", {255, 255, 255, 100}));
-            rows.push_back(makeColor("Text", "dialogueBox.dialogueTextColor", {255, 255, 255, 255}));
-            rows.push_back(makeNumber("Dialogue Font Size", "dialogueBox.dialogueFontSize", 32.0, true, 1.0, 512.0, 1.0));
             rows.push_back(makeDropdown("Dialogue Font", "dialogueBox.dialogueFont", fontOptions,
                                         doc.getString("dialogueBox.dialogueFont", "regular")));
+
+            rows.push_back(makeSection("Text Layout & Color"));
+            {
+                const auto fallbackColor = doc.has("dialogueBox.text.color")
+                    ? doc.getColor("dialogueBox.text.color", {255, 255, 255, 255})
+                    : doc.getColor("dialogueBox.dialogueTextColor", {255, 255, 255, 255});
+                const double fallbackSize = doc.has("dialogueBox.text.fontSize")
+                    ? doc.getNumber("dialogueBox.text.fontSize", 32.0)
+                    : doc.getNumber("dialogueBox.dialogueFontSize", 32.0);
+                rows.push_back(makeColor("Text Color", "dialogueBox.text.color", fallbackColor));
+                rows.push_back(makeNumber("Text Font Size", "dialogueBox.text.fontSize", fallbackSize,
+                                          true, 1.0, 512.0, 1.0));
+                rows.push_back(makeNumber("Line Spacing", "dialogueBox.text.lineSpacing", 1.4,
+                                          false, 0.1, 5.0, 0.05));
+                rows.push_back(makeNumber("Padding Left", "dialogueBox.text.padding.left", 25.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeNumber("Padding Top", "dialogueBox.text.padding.top", 25.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeNumber("Padding Right", "dialogueBox.text.padding.right", 25.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeNumber("Padding Bottom", "dialogueBox.text.padding.bottom", 25.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeColor("Text Outline Color", "dialogueBox.text.outlineColor",
+                                         {0, 0, 0, 255}));
+                rows.push_back(makeNumber("Text Outline Thickness", "dialogueBox.text.outlineThickness",
+                                          0.0, false, 0.0, 64.0, 0.1));
+                rows.push_back(makeColor("Text Shadow Color", "dialogueBox.text.shadowColor",
+                                         {0, 0, 0, 180}));
+                rows.push_back(makeNumber("Text Shadow X", "dialogueBox.text.shadowOffset.x",
+                                          2.0, false, -1000.0, 1000.0, 0.5));
+                rows.push_back(makeNumber("Text Shadow Y", "dialogueBox.text.shadowOffset.y",
+                                          2.0, false, -1000.0, 1000.0, 0.5));
+            }
 
             rows.push_back(makeSection("Text Shadow"));
             rows.push_back(makeCheckbox("Enabled", "dialogueBox.textShadow.enabled", false));
@@ -1103,10 +1296,43 @@ private:
             rows.push_back(makeNumber("Width", "dialogueBox.nameBoxWidth", 320.0, false, 1.0));
             rows.push_back(makeNumber("Height", "dialogueBox.nameBoxHeight", 60.0, false, 1.0));
             rows.push_back(makeColor("Background", "dialogueBox.nameBoxBgColor", {40, 40, 90, 235}));
-            rows.push_back(makeColor("Text", "dialogueBox.nameTextColor", {255, 220, 0, 255}));
-            rows.push_back(makeNumber("Font Size", "dialogueBox.nameFontSize", 28.0, true, 1.0, 512.0, 1.0));
             rows.push_back(makeDropdown("Font", "dialogueBox.nameFont", fontOptions,
                                         doc.getString("dialogueBox.nameFont", "regular")));
+
+            rows.push_back(makeSection("Name Text"));
+            {
+                const auto fallbackColor = doc.has("dialogueBox.nameBox.text.color")
+                    ? doc.getColor("dialogueBox.nameBox.text.color", {255, 220, 0, 255})
+                    : doc.getColor("dialogueBox.nameTextColor", {255, 220, 0, 255});
+                const double fallbackSize = doc.has("dialogueBox.nameBox.text.fontSize")
+                    ? doc.getNumber("dialogueBox.nameBox.text.fontSize", 28.0)
+                    : doc.getNumber("dialogueBox.nameFontSize", 28.0);
+                rows.push_back(makeColor("Text Color", "dialogueBox.nameBox.text.color", fallbackColor));
+                rows.push_back(makeNumber("Text Font Size", "dialogueBox.nameBox.text.fontSize", fallbackSize,
+                                          true, 1.0, 512.0, 1.0));
+                rows.push_back(makeDropdown("Align", "dialogueBox.nameBox.text.align",
+                                            {"left", "center"},
+                                            doc.getString("dialogueBox.nameBox.text.align", "left")));
+                rows.push_back(makeNumber("Padding Left", "dialogueBox.nameBox.text.padding.left", 15.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeNumber("Padding Top", "dialogueBox.nameBox.text.padding.top", 8.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeNumber("Padding Right", "dialogueBox.nameBox.text.padding.right", 15.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeNumber("Padding Bottom", "dialogueBox.nameBox.text.padding.bottom", 8.0,
+                                          false, 0.0, 100000.0, 1.0));
+                rows.push_back(makeColor("Text Outline Color", "dialogueBox.nameBox.text.outlineColor",
+                                         {0, 0, 0, 255}));
+                rows.push_back(makeNumber("Text Outline Thickness",
+                                          "dialogueBox.nameBox.text.outlineThickness", 0.0,
+                                          false, 0.0, 64.0, 0.1));
+                rows.push_back(makeColor("Text Shadow Color", "dialogueBox.nameBox.text.shadowColor",
+                                         {0, 0, 0, 180}));
+                rows.push_back(makeNumber("Text Shadow X", "dialogueBox.nameBox.text.shadowOffset.x",
+                                          2.0, false, -1000.0, 1000.0, 0.5));
+                rows.push_back(makeNumber("Text Shadow Y", "dialogueBox.nameBox.text.shadowOffset.y",
+                                          2.0, false, -1000.0, 1000.0, 0.5));
+            }
             appendNineSliceRows(rows, "Name Box Image", "dialogueBox.nameBoxImage");
         } else if (selectedElement == "choiceUI") {
             rows.push_back(makeSection("Choice UI"));
@@ -1884,6 +2110,10 @@ private:
 
     void handleMouseMoved(sf::Vector2f mousePos) {
         mouseLogical = mousePos;
+        if (padDragActive) {
+            applyPaddingDrag(panelToPreviewDesign(mousePos));
+            return;
+        }
         if (dragActive) {
             const bool shiftHeld =
                 sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
@@ -1941,6 +2171,13 @@ private:
     }
 
     void handleMouseReleased() {
+        if (padDragActive) {
+            padDragActive = false;
+            padDragElement.clear();
+            padDragHandle = HandleKind::None;
+            padDragUndoPushed = false;
+            rebuildRows();
+        }
         if (dragActive) {
             dragActive = false;
             dragElement.clear();
@@ -2032,6 +2269,19 @@ private:
                            sf::Vector2f(pr.position.x,
                                         std::max(previewDisplayRect.position.y, pr.position.y - 18.0f)),
                            12, sf::Color(160, 205, 255, 255));
+        if (selectedElement == "dialogueBox" || selectedElement == "nameBox") {
+            const sf::FloatRect area = textAreaRectFor(selectedElement);
+            if (area.size.x > 0.0f && area.size.y > 0.0f) {
+                const sf::FloatRect apr = editorui::mapPreviewDesignRectToPanel(area, previewDisplayRect);
+                drawDashedRect(target, apr, sf::Color(255, 190, 90, 235), 1.5f);
+                for (const auto& [kind, center] : paddingHandleCenters(area)) {
+                    (void)kind;
+                    const sf::Vector2f p = editorui::mapPreviewDesignToPanel(center, previewDisplayRect);
+                    editorui::drawRect(target, editorui::makeRect(p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f),
+                                       sf::Color(255, 205, 120, 255), sf::Color(150, 95, 20, 255), 1.5f);
+                }
+            }
+        }
         if (!g.resizable) return;
         for (const auto& [kind, center] : handleCenters(g.rect)) {
             (void)kind;
@@ -2461,6 +2711,10 @@ public:
             dragElement.clear();
             dragHandle = HandleKind::None;
             dragUndoPushed = false;
+            padDragActive = false;
+            padDragElement.clear();
+            padDragHandle = HandleKind::None;
+            padDragUndoPushed = false;
             modalVisible = false;
             pendingAction = ConfirmAction::None;
         }
