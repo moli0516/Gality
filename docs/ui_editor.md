@@ -77,7 +77,9 @@ are created only when you edit them.
 - **Checkbox** — enabled flags, text shadow/outline toggles.
 - **Text field** — button labels.
 - **Nine-slice editor** — texture preview with draggable left/right/top/bottom
-  margin handles.
+  margin handles, `Edge Mode` / `Center Mode` dropdowns (`stretch` or `tile`),
+  `Pixel Snap` checkbox, `Pixel Scale` number field, and three live sliced
+  previews (small, wide, tall) so seams are visible.
 
 ---
 
@@ -137,7 +139,11 @@ undo step**.
   - colors are 3–4 integers in `0..255`;
   - sizes are `> 0`;
   - nine-slice margins are `>= 0`;
-  - `texturePath` exists under `assets/`.
+  - nine-slice modes are `"stretch"` or `"tile"`;
+  - `pixelSnap` is a boolean; `pixelScale` is `> 0`;
+  - borders fit the PNG texture dimensions (left+right <= width,
+    top+bottom <= height);
+  - `texturePath` exists under `assets/` and is a readable PNG.
 - Invalid values block saving and show the errors in the status bar / modal.
 - After a successful save, the editor reloads the theme into the live game UI
   so you can see the result without restarting.
@@ -161,4 +167,6 @@ undo step**.
   loaded font name requires a restart.
 - The preview uses sample text (including CJK) and three sample choices; it is
   not a full story preview.
+- Legacy UI sprites (filenames not starting with `ui_`) are kept for
+  compatibility; see [UI Sprite Standard](ui_sprite_standard.md) for new art.
 - Only one backup (`.bak`) is maintained.

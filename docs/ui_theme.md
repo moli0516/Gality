@@ -362,11 +362,28 @@ Don't use when:
 }
 ```
 
-| Field | Description |
-|---|---|
-| `enabled` | Turn nine-slice on/off |
-| `texturePath` | Path to your UI image |
-| `left`, `right`, `top`, `bottom` | How many pixels to reserve for corners |
+| Field | Default | Description |
+|---|---|---|
+| `enabled` | `false` | Turn nine-slice on/off |
+| `texturePath` | `""` | Path to your UI image |
+| `left`, `right`, `top`, `bottom` | `0` | How many pixels to reserve for corners |
+| `edgeMode` | `"stretch"` | Edge strip mode: `"stretch"` or `"tile"` |
+| `centerMode` | `"stretch"` | Center mode: `"stretch"` or `"tile"` |
+| `pixelSnap` | `true` | Round slice positions/sizes to integer pixels |
+| `pixelScale` | `1.0` | Multiplies border thickness on screen (e.g. `0.5` for @2x art) |
+
+All new keys are optional; existing files keep working unchanged.
+
+- `stretch` stretches the whole slice to fill the target region.
+- `tile` repeats the source tile at `sourceSize × pixelScale` and clips the
+  final tile instead of stretching it. Use tile mode only when the edge strip
+  or center is seamlessly tileable.
+- Borders that exceed the texture are clamped and warned once. If the target
+  size is smaller than the border sum, borders scale down proportionally so
+  slices never overlap.
+
+See **[UI Sprite Standard](ui_sprite_standard.md)** for recommended source
+sizes, border values, pixel format, color-bleed rules and the sprite checklist.
 
 ### Finding the Right Values
 
@@ -376,25 +393,16 @@ Don't use when:
 2. Measure the corner decoration size in pixels
 3. Use those values for `left`, `right`, `top`, `bottom`
 
-**Method 2: Use the helper script**
+**Method 2: Use the sprite validator / standard**
 
 ```bash
-python devtools/private/measure_bounds.py assets/ui/dialogue_box.png
+python3 devtools/scripts/validate_ui_sprites.py
 ```
 
-Output:
-```
-assets/ui/dialogue_box.png
-  Image size: 903 x 893
-  Suggested bounds:
-    "left":   20,
-    "right":  20,
-    "top":    20,
-    "bottom": 20
-```
-
-**Note**: The script finds where non-white pixels start. You may need to
-increase these values if your corner decorations extend further.
+The validator reports image size, borders fit, center size, edge strip
+variance and warnings for legacy sprites. See
+[UI Sprite Standard § Measuring Borders](ui_sprite_standard.md#measuring-borders-and-a-worked-example)
+for a worked example and a checklist.
 
 ### Example: Applying Nine-Slice to Choice Buttons
 
@@ -418,10 +426,13 @@ increase these values if your corner decorations extend further.
 
 ### Image Format Requirements
 
-- **Format**: PNG with alpha (RGBA)
-- **Size**: Larger than `left + right + center` and `top + bottom + center`
+- **Format**: PNG-32 RGBA, sRGB, straight alpha, non-interlaced
+- **Size**: Center region must be at least 8×8 px after subtracting borders
 - **Background**: Transparent (not white/green)
 - **Corners**: Decorative elements must fit inside `left/right/top/bottom`
+- **States**: normal/hover/active/disabled must use the same size and borders
+
+See **[UI Sprite Standard](ui_sprite_standard.md)** for the full requirements.
 
 ### Fallback Behavior
 

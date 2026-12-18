@@ -31,6 +31,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disabled inside the macOS `.app` bundle
 - **Docs**: [docs/ui_editor.md](docs/ui_editor.md)
 
+### Changed — Nine-slice Rendering Revamp
+
+- **Rendering fixes** — nine-slice sprites now render from a single
+  `sf::VertexArray` (one draw call, lazy rebuild) with pixel snapping,
+  half-texel UV inset, border clamping/scaling for undersized targets, and
+  real `getGlobalBounds()` reporting
+- **Optional config keys** — `edgeMode` (`stretch`|`tile`), `centerMode`
+  (`stretch`|`tile`), `pixelSnap` (default `true`) and `pixelScale`
+  (default `1.0`); existing `ui_theme.json` files work unchanged
+- **Validation** — Dev UI theme editor validates modes, scale, border values
+  and PNG border fit before saving, with three live sliced previews
+- **UI Sprite Standard** — new [docs/ui_sprite_standard.md](docs/ui_sprite_standard.md),
+  placeholder generator (`devtools/scripts/gen_placeholder_ui.py`) and
+  validator (`devtools/scripts/validate_ui_sprites.py`, `--strict` supported)
+
 ### Plannedg
 
 - **Character layered parts** — blink, mouth, expression controllers

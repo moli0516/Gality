@@ -395,6 +395,7 @@ Instead, we extend VS Code and expose runtime debugging tools.
 |---|---|
 | **[Script Language](docs/script_language.md)** | Complete `.gality` DSL reference |
 | **[UI Guide](docs/ui_guide.md)** | Customize `ui_theme.json` |
+| **[UI Sprite Standard](docs/ui_sprite_standard.md)** | Nine-slice sprite format, sizes, borders and checklist |
 | **[Character Guide](docs/character_guide.md)** | Multi-slot character rendering |
 | **[Assets Guide](docs/assets.md)** | Prepare images, audio, fonts |
 
