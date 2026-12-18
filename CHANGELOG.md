@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Changed — Character Slot Persistence
+
+- **`char_*` directives now persist across nodes** — unspecified slots stay on
+  screen as documented; previously any dialogue node without a `char_*`
+  directive cleared the entire character stage. Changing/removing a base still
+  clears that slot's layered parts, and empty values clear individual slots.
+- **New-run stage reset** — the character stage (bases and layered parts) is
+  reset at the start of a new run: `node_01` after the `end_choice` loop, a new
+  game from the title, and returning to the title.
+- **Legacy opt-out** — add `@char_persistence legacy` before the first node in a
+  `.gality` script to restore the old clear-on-omit behavior. The default is
+  `persist`. `assets/scripts/main_story_multi.gality` opts into `legacy` to
+  preserve its authored behavior.
+- **Save compatibility** — snapshots record the char persistence mode; old
+  saves without the field still load and default to `persist`. Script mode is
+  derived from the loaded script.
+
 ### Added — Layered Character Parts
 
 - **DSL directives** — per-slot `blink`, `mouth`, `overlay` (center shorthand)
@@ -24,15 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `enabled`, `blink.minInterval`/`maxInterval`/`duration` and
   `mouth.enabled`/`interval`; existing configs load unchanged
 - **Save / load / rollback** — `SaveSnapshot` and `SaveManager` persist part
-  paths; old saves without parts still load; rollback restores part layers
+  paths and char persistence mode; old saves without these fields still load;
+  rollback restores part layers
 - **Tooling** — compiler rejects missing part files, `validate_script.py`
   checks part resources, `devtools/scripts/gen_placeholder_character_parts.py`
   generates tiny placeholder PNGs, and `assets/scripts/layered_parts_demo.gality`
   provides a minimal demo script
 - **Tests** — `tests/layered_character_parts.cpp` covers DSL/compiler parsing,
-  ScriptLoader mapping, persistence/clearing, save/load/rollback, deterministic
-  blink/mouth timing, renderer draw order and missing-file fallback, and theme
-  defaults/round-trip
+  ScriptLoader mapping, persist and legacy persistence/clearing, restart reset,
+  save/load/rollback in both modes, deterministic blink/mouth timing, renderer
+  draw order and missing-file fallback, theme defaults/round-trip, and a
+  main-story regression proving legacy mode matches the old stage model
 - **Docs** — Character Guide, Script Language, UI Theme and Roadmap updated
 
 ### Added — macOS App Bundle

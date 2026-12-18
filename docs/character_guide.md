@@ -253,6 +253,11 @@ char_center: assets/characters/senior_smile.png
 
 At `node_02`, the character is still visible even though not specified.
 
+**Legacy opt-out**: Scripts authored for the old clear-on-omit behavior can add
+`@char_persistence legacy` at the top of the `.gality` file. See
+[Layered Character Parts](#10-layered-character-parts) and the
+[Script Language](script_language.md#char_persistence) reference.
+
 ### Combining with Other Directives
 
 ```gality
@@ -980,6 +985,12 @@ blink_center:
 旁白: 角色停止眨眼，其他圖層保留。
 -> node_03
 ```
+
+**Legacy mode**: Add `@char_persistence legacy` at the top of the script to
+restore the old clear-on-omit stage semantics. In legacy mode every dialogue
+node starts with an empty stage: only `char_*` directives listed on that node
+remain, layered parts are cleared with their slot, and parts may be specified
+on the same node as `char_*`. The default is `persist`.
 
 ### Controllers
 

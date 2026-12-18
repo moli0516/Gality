@@ -44,6 +44,7 @@ A `.gality` file is a **plain-text script** with UTF-8 encoding.
 
 ```
 @start <entry_node_id>       ← Entry point (required)
+@char_persistence <mode>     ← Optional: persist | legacy
 
 [<node_id>]                  ← Node declaration
 <attribute>: <value>         ← Node attributes (optional)
@@ -79,6 +80,28 @@ Declares the entry point of the script.
 - The target must exist as a node
 
 **Default**: If missing, the compiler uses `node_01`.
+
+### `@char_persistence`
+
+Controls how `char_*` and layered part directives behave when omitted.
+
+```gality
+@char_persistence legacy
+```
+
+**Values**:
+
+| Value | Behavior |
+|---|---|
+| `persist` (default) | Omitted `char_*` directives keep the previous slot; empty values clear individual slots; changing/removing a base clears that slot's parts unless re-specified |
+| `legacy` | Each dialogue node starts with an empty character stage; only `char_*` listed on that node remain; layered parts are cleared with their slot and may be specified on the same node |
+
+**Rules**:
+- Must appear **before any node**
+- Defaults to `persist` when omitted
+- Compiled into the AST as `"char_persistence"`
+- `main_story_multi.gality` uses `@char_persistence legacy` to preserve its
+  authored clear-on-omit behavior
 
 ### `->` (Advance)
 
@@ -688,7 +711,9 @@ active_char: center
 **Note**: `char:` is shorthand for `char_center:`.
 
 **Persistence**: Characters persist until changed. Setting `char_left: ` with
-empty value removes the left character.
+empty value removes the left character. Scripts that need the pre-v0.4
+clear-on-omit behavior can opt out with `@char_persistence legacy` at the top
+of the script.
 
 ### Layered Character Parts (`blink`, `mouth`, `overlay`)
 
@@ -897,6 +922,7 @@ bg: assets/bg/classroom.jpg    // Inline comment
 <file>          ::= <directive> <node>+
 
 <directive>     ::= "@start" <node_id>
+<directive>     ::= "@char_persistence" ("persist" | "legacy")
 
 <node>          ::= "[" <node_id> "]" <attribute>* <content> "->" <node_id>
 
@@ -949,6 +975,7 @@ a JSON AST.
 | Duplicate node IDs | ❌ **Error** |
 | Dangling `->` targets | ❌ **Error** |
 | Missing `@start` | ⚠️ Warning (uses `node_01`) |
+| Unknown `@char_persistence` mode | ⚠️ Warning (uses `persist`) |
 | Missing layered part file (`blink_*` / `mouth_*` / `overlay_*`) | ❌ **Error** |
 | Unknown attributes | ⚠️ Warning |
 | Unknown rich tags | ⚠️ Warning |
@@ -970,6 +997,7 @@ The AST is JSON with this structure:
 ```json
 {
   "start": "node_01",
+  "char_persistence": "persist",
   "nodes": [
     {
       "id": "node_01",
