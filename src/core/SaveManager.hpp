@@ -24,6 +24,7 @@ struct SaveSnapshot {
     std::string bgImagePath;
     std::string cgImagePath;
     std::map<CharSlot, std::string> slotTextures;
+    std::map<CharSlot, CharacterParts> slotParts;
     std::optional<CharSlot> activeSlot;
     std::string weather = "none";
 
@@ -60,6 +61,22 @@ public:
                 else if (slot == CharSlot::Right) slotsJson["right"] = path;
             }
             saveJson["slotTextures"] = slotsJson;
+
+            auto slotName = [](CharSlot slot) -> const char* {
+                if (slot == CharSlot::Left) return "left";
+                if (slot == CharSlot::Center) return "center";
+                return "right";
+            };
+            json partsJson = json::object();
+            for (const auto& [slot, parts] : snapshot.slotParts) {
+                if (parts.empty()) continue;
+                json partJson = json::object();
+                if (!parts.blink.empty()) partJson["blink"] = parts.blink;
+                if (!parts.mouth.empty()) partJson["mouth"] = parts.mouth;
+                if (!parts.overlay.empty()) partJson["overlay"] = parts.overlay;
+                partsJson[slotName(slot)] = std::move(partJson);
+            }
+            saveJson["slotParts"] = partsJson;
 
             if (snapshot.activeSlot.has_value()) {
                 if (snapshot.activeSlot.value() == CharSlot::Left) saveJson["activeSlot"] = "left";
@@ -105,6 +122,23 @@ public:
                 if (slots.contains("left")) outSnapshot.slotTextures[CharSlot::Left] = slots["left"].get<std::string>();
                 if (slots.contains("center")) outSnapshot.slotTextures[CharSlot::Center] = slots["center"].get<std::string>();
                 if (slots.contains("right")) outSnapshot.slotTextures[CharSlot::Right] = slots["right"].get<std::string>();
+            }
+
+            outSnapshot.slotParts.clear();
+            if (saveJson.contains("slotParts") && saveJson["slotParts"].is_object()) {
+                const auto& parts = saveJson["slotParts"];
+                auto readSlot = [&](const char* key, CharSlot slot) {
+                    if (!parts.contains(key) || !parts[key].is_object()) return;
+                    const auto& pj = parts[key];
+                    CharacterParts parsed;
+                    parsed.blink = pj.value("blink", "");
+                    parsed.mouth = pj.value("mouth", "");
+                    parsed.overlay = pj.value("overlay", "");
+                    if (!parsed.empty()) outSnapshot.slotParts[slot] = parsed;
+                };
+                readSlot("left", CharSlot::Left);
+                readSlot("center", CharSlot::Center);
+                readSlot("right", CharSlot::Right);
             }
 
             if (saveJson.contains("activeSlot") && !saveJson["activeSlot"].is_null()) {
