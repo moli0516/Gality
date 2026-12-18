@@ -36,6 +36,26 @@ inline sf::Vector2f mapPreviewPanelToDesign(sf::Vector2f panelPoint,
                         (panelPoint.y - displayRect.position.y) * sy);
 }
 
+// Inverse of mapPreviewPanelToDesign, used to draw design-space handles.
+inline sf::Vector2f mapPreviewDesignToPanel(sf::Vector2f designPoint,
+                                            const sf::FloatRect& displayRect) {
+    if (displayRect.size.x <= 0.0f || displayRect.size.y <= 0.0f) {
+        return sf::Vector2f(0.0f, 0.0f);
+    }
+    const float sx = displayRect.size.x / 1920.0f;
+    const float sy = displayRect.size.y / 1080.0f;
+    return sf::Vector2f(displayRect.position.x + designPoint.x * sx,
+                        displayRect.position.y + designPoint.y * sy);
+}
+
+inline sf::FloatRect mapPreviewDesignRectToPanel(const sf::FloatRect& designRect,
+                                                 const sf::FloatRect& displayRect) {
+    sf::Vector2f topLeft = mapPreviewDesignToPanel(designRect.position, displayRect);
+    sf::Vector2f size(designRect.size.x * displayRect.size.x / 1920.0f,
+                      designRect.size.y * displayRect.size.y / 1080.0f);
+    return sf::FloatRect(topLeft, size);
+}
+
 inline void drawRect(sf::RenderTarget& target, const sf::FloatRect& rect,
                      sf::Color fill,
                      sf::Color outline = sf::Color::Transparent,

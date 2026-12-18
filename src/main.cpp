@@ -361,6 +361,13 @@ struct GalityApp {
             if (themeEditor->initialize("assets/config/ui_theme.json",
                                         "assets/config/ui_sounds.json")) {
                 themeEditor->setReloadCallback([this]() { reloadUITheme(); });
+                themeEditor->setQuitCallback([this]() {
+                    isRunning = false;
+#ifdef __EMSCRIPTEN__
+                    emscripten_cancel_main_loop();
+#endif
+                    window.close();
+                });
                 std::cout << "[Boot] UI Theme Editor initialized (F3)" << std::endl;
             } else {
                 std::cerr << "[Boot] UI Theme Editor failed to initialize" << std::endl;
@@ -1036,6 +1043,11 @@ struct GalityApp {
         while (const auto event = window.pollEvent()) {
             // ===== 視窗關閉 =====
             if (event->is<sf::Event::Closed>()) {
+#ifdef GALITY_DEV_BUILD
+                if (themeEditor && themeEditor->requestQuit()) {
+                    continue;
+                }
+#endif
                 isRunning = false;
 #ifdef __EMSCRIPTEN__
                 emscripten_cancel_main_loop();
@@ -1060,10 +1072,14 @@ struct GalityApp {
 
 #ifdef GALITY_DEV_BUILD
             if (themeEditor) {
+                if (themeEditor->isModalVisible()) {
+                    themeEditor->handleEvent(*event, logicalMousePosF);
+                    continue;
+                }
                 if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
                     if (keyBtn->code == sf::Keyboard::Key::F3) {
                         if (themeEditor->isVisible()) {
-                            themeEditor->setVisible(false);
+                            themeEditor->requestClose();
                         } else {
                             if (debugOverlay.getIsVisible()) debugOverlay.toggle();
                             if (nodeGraphViewer.getIsVisible()) nodeGraphViewer.toggle();

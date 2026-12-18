@@ -92,6 +92,32 @@ private:
         ButtonText
     };
 
+    enum class HandleKind {
+        None,
+        Move,
+        N,
+        S,
+        E,
+        W,
+        NE,
+        NW,
+        SE,
+        SW
+    };
+
+    enum class ConfirmAction {
+        None,
+        CloseEditor,
+        QuitApp
+    };
+
+    struct ElementGeometry {
+        bool valid = false;
+        bool movable = true;
+        bool resizable = true;
+        sf::FloatRect rect;
+    };
+
     ThemeDocument doc;
     bool visible = false;
     bool initialized = false;
@@ -179,6 +205,27 @@ private:
     sf::FloatRect dropdownAnchorRect;
     std::vector<sf::FloatRect> dropdownOptionRects;
     std::vector<std::string> openDropdownOptions;
+
+    // Direct manipulation / snapping
+    bool snapToGrid = true;
+    float snapGrid = 8.0f;
+    sf::FloatRect snapToggleRect;
+
+    bool dragActive = false;
+    std::string dragElement;
+    HandleKind dragHandle = HandleKind::None;
+    sf::Vector2f dragStartDesign{0.0f, 0.0f};
+    sf::FloatRect dragStartRect;
+    bool dragUndoPushed = false;
+
+    // Unsaved-changes confirmation modal
+    bool modalVisible = false;
+    ConfirmAction pendingAction = ConfirmAction::None;
+    sf::FloatRect modalPanelRect;
+    sf::FloatRect modalSaveRect;
+    sf::FloatRect modalDiscardRect;
+    sf::FloatRect modalCancelRect;
+    std::function<void()> onQuitRequested;
 
     // Status
     std::string statusMessage;
@@ -307,6 +354,414 @@ private:
         return mapPanelToPreviewDesign(panelPoint, previewDisplayRect);
     }
 
+    // ------------------------------------------------------------------------
+    // Direct manipulation geometry
+    // ------------------------------------------------------------------------
+    int enabledButtonCount() const {
+        int count = 0;
+        const auto& data = doc.data();
+        if (data.contains("dialogueButtons") && data["dialogueButtons"].is_object() &&
+            data["dialogueButtons"].contains("buttons") &&
+            data["dialogueButtons"]["buttons"].is_array()) {
+            for (const auto& btn : data["dialogueButtons"]["buttons"]) {
+                if (btn.is_object() && (!btn.contains("enabled") || !btn["enabled"].is_boolean() ||
+                                        btn["enabled"].get<bool>())) {
+                    ++count;
+                }
+            }
+        }
+        return count;
+    }
+
+    sf::FloatRect dialogueButtonsRect() const {
+        const float posX = static_cast<float>(doc.getNumber("dialogueBox.posX", 80.0));
+        const float posY = static_cast<float>(doc.getNumber("dialogueBox.posY", 700.0));
+        const float boxWidth = static_cast<float>(doc.getNumber("dialogueBox.width", 1760.0));
+        const float buttonWidth = static_cast<float>(doc.getNumber("dialogueButtons.buttonWidth", 90.0));
+        const float buttonHeight = static_cast<float>(doc.getNumber("dialogueButtons.buttonHeight", 36.0));
+        const float spacing = static_cast<float>(doc.getNumber("dialogueButtons.spacing", 8.0));
+        const std::string position = doc.getString("dialogueButtons.position", "bottom-right");
+
+        float baseX = posX + boxWidth;
+        float baseY = posY - buttonHeight - 8.0f;
+        if (position == "top-right") {
+            baseY = posY + 8.0f;
+        } else if (position == "bottom-left") {
+            baseX = posX + 8.0f;
+        } else if (position == "top-left") {
+            baseX = posX + 8.0f;
+            baseY = posY + 8.0f;
+        }
+
+        const int enabledCount = enabledButtonCount();
+        if (enabledCount <= 0) {
+            return editorui::makeRect(baseX, baseY, 1.0f, buttonHeight);
+        }
+        const float totalWidth = enabledCount * buttonWidth + (enabledCount - 1) * spacing;
+        return editorui::makeRect(baseX - totalWidth - 8.0f, baseY, totalWidth, buttonHeight);
+    }
+
+    ElementGeometry geometryForElement(const std::string& id) const {
+        ElementGeometry g;
+        if (id == "dialogueBox") {
+            g.valid = true;
+            g.rect = editorui::makeRect(
+                static_cast<float>(doc.getNumber("dialogueBox.posX", 80.0)),
+                static_cast<float>(doc.getNumber("dialogueBox.posY", 700.0)),
+                static_cast<float>(doc.getNumber("dialogueBox.width", 1760.0)),
+                static_cast<float>(doc.getNumber("dialogueBox.height", 300.0)));
+        } else if (id == "nameBox") {
+            g.valid = true;
+            g.rect = editorui::makeRect(
+                static_cast<float>(doc.getNumber("dialogueBox.nameBoxPosX", 100.0)),
+                static_cast<float>(doc.getNumber("dialogueBox.nameBoxPosY", 600.0)),
+                static_cast<float>(doc.getNumber("dialogueBox.nameBoxWidth", 160.0)),
+                static_cast<float>(doc.getNumber("dialogueBox.nameBoxHeight", 70.0)));
+        } else if (id == "choiceUI") {
+            g.valid = true;
+            const float w = static_cast<float>(doc.getNumber("choiceUI.width", 1100.0));
+            const float h = static_cast<float>(doc.getNumber("choiceUI.height", 90.0));
+            const float spacing = static_cast<float>(doc.getNumber("choiceUI.spacing", 25.0));
+            const float startY = static_cast<float>(doc.getNumber("choiceUI.startY", 200.0));
+            const float totalH = 3.0f * h + 2.0f * spacing;
+            g.rect = editorui::makeRect((1920.0f - w) * 0.5f, startY, w, totalH);
+        } else if (id == "dialogueButtons") {
+            g.valid = true;
+            g.movable = false;
+            g.rect = dialogueButtonsRect();
+        } else if (id == "notificationCorner") {
+            g.valid = true;
+            const float w = static_cast<float>(doc.getNumber("notification.corner.width", 360.0));
+            const float h = static_cast<float>(doc.getNumber("notification.corner.heightWithSubtitle", 95.0));
+            const float mx = static_cast<float>(doc.getNumber("notification.corner.marginX", 40.0));
+            const float my = static_cast<float>(doc.getNumber("notification.corner.marginY", 40.0));
+            g.rect = editorui::makeRect(1920.0f - w - mx, my, w, h);
+        }
+        return g;
+    }
+
+    static std::vector<std::pair<HandleKind, sf::Vector2f>> handleCenters(const sf::FloatRect& r) {
+        const float left = r.position.x;
+        const float top = r.position.y;
+        const float right = r.position.x + r.size.x;
+        const float bottom = r.position.y + r.size.y;
+        const float midX = r.position.x + r.size.x * 0.5f;
+        const float midY = r.position.y + r.size.y * 0.5f;
+        return {
+            {HandleKind::NW, sf::Vector2f(left, top)},
+            {HandleKind::N, sf::Vector2f(midX, top)},
+            {HandleKind::NE, sf::Vector2f(right, top)},
+            {HandleKind::W, sf::Vector2f(left, midY)},
+            {HandleKind::E, sf::Vector2f(right, midY)},
+            {HandleKind::SW, sf::Vector2f(left, bottom)},
+            {HandleKind::S, sf::Vector2f(midX, bottom)},
+            {HandleKind::SE, sf::Vector2f(right, bottom)}
+        };
+    }
+
+    HandleKind hitTestHandle(sf::Vector2f designPoint, const sf::FloatRect& rect) const {
+        if (previewDisplayRect.size.x <= 0.0f) return HandleKind::None;
+        const float panelScale = previewDisplayRect.size.x / 1920.0f;
+        const float tolerance = 10.0f / std::max(0.01f, panelScale);
+        for (const auto& [kind, center] : handleCenters(rect)) {
+            if (std::abs(designPoint.x - center.x) <= tolerance &&
+                std::abs(designPoint.y - center.y) <= tolerance) {
+                return kind;
+            }
+        }
+        return HandleKind::None;
+    }
+
+    std::string hitTestElement(sf::Vector2f designPoint) const {
+        static const char* order[] = {
+            "nameBox", "dialogueButtons", "notificationCorner", "choiceUI", "dialogueBox"
+        };
+        for (const char* id : order) {
+            const auto g = geometryForElement(id);
+            if (g.valid && g.rect.contains(designPoint)) {
+                return id;
+            }
+        }
+        return "";
+    }
+
+    bool applyElementRect(const std::string& id, const sf::FloatRect& r, bool& undoPushed) {
+        bool changed = false;
+        auto applyNum = [&](const std::string& path, double value) {
+            const double current = doc.getNumber(path, value);
+            if (std::abs(current - value) < 1e-4) return;
+            if (!undoPushed) {
+                doc.pushUndo();
+                undoPushed = true;
+            }
+            doc.setNumber(path, value, false);
+            changed = true;
+        };
+        auto minSize = [](float v) { return std::max(1.0f, v); };
+
+        if (id == "dialogueBox") {
+            applyNum("dialogueBox.posX", r.position.x);
+            applyNum("dialogueBox.posY", r.position.y);
+            applyNum("dialogueBox.width", minSize(r.size.x));
+            applyNum("dialogueBox.height", minSize(r.size.y));
+        } else if (id == "nameBox") {
+            applyNum("dialogueBox.nameBoxPosX", r.position.x);
+            applyNum("dialogueBox.nameBoxPosY", r.position.y);
+            applyNum("dialogueBox.nameBoxWidth", minSize(r.size.x));
+            applyNum("dialogueBox.nameBoxHeight", minSize(r.size.y));
+        } else if (id == "choiceUI") {
+            const float spacing = static_cast<float>(doc.getNumber("choiceUI.spacing", 25.0));
+            const float itemHeight = (r.size.y - 2.0f * spacing) / 3.0f;
+            applyNum("choiceUI.width", minSize(r.size.x));
+            applyNum("choiceUI.height", minSize(itemHeight));
+            applyNum("choiceUI.startY", r.position.y);
+        } else if (id == "dialogueButtons") {
+            const int enabledCount = enabledButtonCount();
+            if (enabledCount > 0) {
+                const float spacing = static_cast<float>(doc.getNumber("dialogueButtons.spacing", 8.0));
+                const float buttonWidth =
+                    (r.size.x - static_cast<float>(enabledCount - 1) * spacing) /
+                    static_cast<float>(enabledCount);
+                applyNum("dialogueButtons.buttonWidth", minSize(buttonWidth));
+            }
+            applyNum("dialogueButtons.buttonHeight", minSize(r.size.y));
+        } else if (id == "notificationCorner") {
+            applyNum("notification.corner.width", minSize(r.size.x));
+            applyNum("notification.corner.heightWithSubtitle", minSize(r.size.y));
+            const float marginX = std::max(0.0f, 1920.0f - r.position.x - r.size.x);
+            const float marginY = std::max(0.0f, r.position.y);
+            applyNum("notification.corner.marginX", marginX);
+            applyNum("notification.corner.marginY", marginY);
+        } else {
+            return false;
+        }
+
+        if (changed) {
+            markDocumentChanged();
+        }
+        return changed;
+    }
+
+    void beginDrag(const std::string& id, HandleKind handle, sf::Vector2f designPos,
+                   const sf::FloatRect& rect) {
+        dragActive = true;
+        dragElement = id;
+        dragHandle = handle;
+        dragStartDesign = designPos;
+        dragStartRect = rect;
+        dragUndoPushed = false;
+    }
+
+    void updateDrag(sf::Vector2f designPos, bool shiftLock) {
+        if (!dragActive || dragHandle == HandleKind::None) return;
+        float dx = designPos.x - dragStartDesign.x;
+        float dy = designPos.y - dragStartDesign.y;
+        if (shiftLock) {
+            if (std::abs(dx) >= std::abs(dy)) dy = 0.0f;
+            else dx = 0.0f;
+        }
+
+        const bool snapping = snapToGrid && snapGrid > 0.0f;
+        auto snapVal = [&](float v) {
+            return snapping ? std::round(v / snapGrid) * snapGrid : v;
+        };
+
+        sf::FloatRect next = dragStartRect;
+        if (dragHandle == HandleKind::Move) {
+            next.position.x = (dx != 0.0f) ? snapVal(dragStartRect.position.x + dx)
+                                           : dragStartRect.position.x;
+            next.position.y = (dy != 0.0f) ? snapVal(dragStartRect.position.y + dy)
+                                           : dragStartRect.position.y;
+        } else {
+            const bool hasW = dragHandle == HandleKind::W || dragHandle == HandleKind::NW ||
+                              dragHandle == HandleKind::SW;
+            const bool hasE = dragHandle == HandleKind::E || dragHandle == HandleKind::NE ||
+                              dragHandle == HandleKind::SE;
+            const bool hasN = dragHandle == HandleKind::N || dragHandle == HandleKind::NW ||
+                              dragHandle == HandleKind::NE;
+            const bool hasS = dragHandle == HandleKind::S || dragHandle == HandleKind::SW ||
+                              dragHandle == HandleKind::SE;
+
+            float left = dragStartRect.position.x;
+            float top = dragStartRect.position.y;
+            float right = left + dragStartRect.size.x;
+            float bottom = top + dragStartRect.size.y;
+
+            if (hasW) left += dx;
+            if (hasE) right += dx;
+            if (hasN) top += dy;
+            if (hasS) bottom += dy;
+
+            if (snapping) {
+                if (hasW && dx != 0.0f) left = snapVal(left);
+                if (hasE && dx != 0.0f) right = snapVal(right);
+                if (hasN && dy != 0.0f) top = snapVal(top);
+                if (hasS && dy != 0.0f) bottom = snapVal(bottom);
+            }
+
+            if (right - left < 1.0f) {
+                if (hasW) left = right - 1.0f;
+                else right = left + 1.0f;
+            }
+            if (bottom - top < 1.0f) {
+                if (hasN) top = bottom - 1.0f;
+                else bottom = top + 1.0f;
+            }
+
+            next = editorui::makeRect(left, top, right - left, bottom - top);
+        }
+
+        applyElementRect(dragElement, next, dragUndoPushed);
+    }
+
+    void nudgeSelected(float dx, float dy) {
+        if (selectedElement.empty()) return;
+        auto g = geometryForElement(selectedElement);
+        if (!g.valid || !g.movable) return;
+        sf::FloatRect next = g.rect;
+        if (selectedElement != "choiceUI") {
+            next.position.x += dx;
+        }
+        next.position.y += dy;
+        bool undoPushed = false;
+        if (applyElementRect(selectedElement, next, undoPushed)) {
+            statusMessage = "Nudged " + selectedElement;
+            statusIsError = false;
+        }
+    }
+
+    void handlePreviewMousePressed(sf::Vector2f panelPos) {
+        // All preview coordinate conversion goes through mapPreviewPanelToDesign.
+        const sf::Vector2f designPos = panelToPreviewDesign(panelPos);
+
+        if (!selectedElement.empty()) {
+            const auto g = geometryForElement(selectedElement);
+            if (g.valid && g.resizable) {
+                const HandleKind handle = hitTestHandle(designPos, g.rect);
+                if (handle != HandleKind::None) {
+                    beginDrag(selectedElement, handle, designPos, g.rect);
+                    return;
+                }
+            }
+        }
+
+        const std::string hit = hitTestElement(designPos);
+        if (hit.empty()) {
+            selectedElement.clear();
+            rebuildRows();
+            return;
+        }
+
+        if (hit != selectedElement) {
+            selectedElement = hit;
+            inspectorScroll = 0.0f;
+            rebuildRows();
+        }
+
+        const auto g = geometryForElement(hit);
+        if (g.valid && g.movable) {
+            beginDrag(hit, HandleKind::Move, designPos, g.rect);
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Unsaved-changes confirmation modal
+    // ------------------------------------------------------------------------
+    void computeModalLayout() {
+        modalPanelRect = editorui::makeRect(660.0f, 390.0f, 600.0f, 280.0f);
+        const float bw = 140.0f;
+        const float bh = 40.0f;
+        const float gap = 16.0f;
+        const float total = bw * 3.0f + gap * 2.0f;
+        const float bx = modalPanelRect.position.x + (modalPanelRect.size.x - total) * 0.5f;
+        const float by = modalPanelRect.position.y + modalPanelRect.size.y - bh - 28.0f;
+        modalSaveRect = editorui::makeRect(bx, by, bw, bh);
+        modalDiscardRect = editorui::makeRect(bx + bw + gap, by, bw, bh);
+        modalCancelRect = editorui::makeRect(bx + (bw + gap) * 2.0f, by, bw, bh);
+    }
+
+    void finishModalAction() {
+        const ConfirmAction action = pendingAction;
+        modalVisible = false;
+        pendingAction = ConfirmAction::None;
+        if (action == ConfirmAction::CloseEditor) {
+            setVisible(false);
+        } else if (action == ConfirmAction::QuitApp) {
+            if (onQuitRequested) onQuitRequested();
+        }
+    }
+
+    bool handleModalEvent(const sf::Event& event, sf::Vector2f mousePos) {
+        computeModalLayout();
+        mouseLogical = mousePos;
+        if (const auto* keyBtn = event.getIf<sf::Event::KeyPressed>()) {
+            if (keyBtn->code == sf::Keyboard::Key::Escape) {
+                modalVisible = false;
+                pendingAction = ConfirmAction::None;
+            }
+            return true;
+        }
+        if (const auto* mouseBtn = event.getIf<sf::Event::MouseButtonPressed>()) {
+            if (mouseBtn->button == sf::Mouse::Button::Left) {
+                if (modalSaveRect.contains(mousePos)) {
+                    if (saveNow()) {
+                        finishModalAction();
+                    }
+                } else if (modalDiscardRect.contains(mousePos)) {
+                    if (pendingAction == ConfirmAction::CloseEditor) {
+                        doc.revertToSaved();
+                    }
+                    finishModalAction();
+                } else if (modalCancelRect.contains(mousePos)) {
+                    modalVisible = false;
+                    pendingAction = ConfirmAction::None;
+                }
+            }
+            return true;
+        }
+        return true;
+    }
+
+    void drawModal(sf::RenderTarget& target) {
+        if (!modalVisible) return;
+        computeModalLayout();
+        const auto& f = font();
+        editorui::drawRect(target, editorui::makeRect(0.0f, 0.0f, 1920.0f, 1080.0f),
+                           sf::Color(0, 0, 0, 155));
+        editorui::drawPanel(target, modalPanelRect, sf::Color(18, 21, 30, 252),
+                            sf::Color(120, 160, 230, 255));
+        editorui::drawText(target, f, "Unsaved changes",
+                           sf::Vector2f(modalPanelRect.position.x + 28.0f, modalPanelRect.position.y + 24.0f),
+                           22, sf::Color(240, 244, 252, 255));
+        editorui::drawText(target, f, "You have unsaved changes to ui_theme.json.",
+                           sf::Vector2f(modalPanelRect.position.x + 28.0f, modalPanelRect.position.y + 72.0f),
+                           15, sf::Color(200, 208, 225, 255));
+        editorui::drawText(target, f, "Save before leaving?",
+                           sf::Vector2f(modalPanelRect.position.x + 28.0f, modalPanelRect.position.y + 98.0f),
+                           15, sf::Color(200, 208, 225, 255));
+
+        if (!validationErrors.empty()) {
+            std::string err = "Validation: " + ThemeDocument::formatValidationErrors(validationErrors);
+            if (err.size() > 86) err = err.substr(0, 86) + "...";
+            editorui::drawText(target, f, err,
+                               sf::Vector2f(modalPanelRect.position.x + 28.0f, modalPanelRect.position.y + 136.0f),
+                               12, sf::Color(255, 110, 110, 255));
+        } else if (statusIsError && !statusMessage.empty()) {
+            std::string err = statusMessage;
+            if (err.size() > 86) err = err.substr(0, 86) + "...";
+            editorui::drawText(target, f, err,
+                               sf::Vector2f(modalPanelRect.position.x + 28.0f, modalPanelRect.position.y + 136.0f),
+                               12, sf::Color(255, 110, 110, 255));
+        }
+
+        editorui::drawButton(target, f, modalSaveRect, "Save",
+                             modalSaveRect.contains(mouseLogical), true, 15);
+        editorui::drawButton(target, f, modalDiscardRect, "Discard",
+                             modalDiscardRect.contains(mouseLogical), true, 15);
+        editorui::drawButton(target, f, modalCancelRect, "Cancel",
+                             modalCancelRect.contains(mouseLogical), true, 15);
+    }
+
     void computeLayout() {
         leftPanel = editorui::makeRect(0.0f, 0.0f, kLeftWidth, 1080.0f - kStatusHeight);
         rightPanel = editorui::makeRect(1920.0f - kRightWidth, 0.0f, kRightWidth,
@@ -333,6 +788,9 @@ private:
             area.position.y + (area.size.y - h) * 0.5f,
             w, h);
 
+        snapToggleRect = editorui::makeRect(centerPanel.position.x + centerPanel.size.x - 150.0f,
+                                            22.0f, 18.0f, 18.0f);
+
         inspectorContentRect = editorui::makeRect(
             rightPanel.position.x + 16.0f,
             kContentTop,
@@ -357,6 +815,8 @@ private:
             elementItems.push_back({id, label, editorui::makeRect(10.0f, y, kLeftWidth - 20.0f, 34.0f)});
             y += 38.0f;
         }
+
+        computeModalLayout();
     }
 
     void loadPreviewBackground() {
@@ -1199,6 +1659,18 @@ private:
             }
         }
 
+        if (snapToggleRect.contains(mousePos) ||
+            editorui::makeRect(snapToggleRect.position.x, snapToggleRect.position.y,
+                               120.0f, snapToggleRect.size.y).contains(mousePos)) {
+            snapToGrid = !snapToGrid;
+            return true;
+        }
+
+        if (previewDisplayRect.contains(mousePos)) {
+            handlePreviewMousePressed(mousePos);
+            return true;
+        }
+
         if (!inspectorContentRect.contains(mousePos)) return false;
 
         for (const auto& row : rows) {
@@ -1341,6 +1813,13 @@ private:
 
     void handleMouseMoved(sf::Vector2f mousePos) {
         mouseLogical = mousePos;
+        if (dragActive) {
+            const bool shiftHeld =
+                sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
+                sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift);
+            updateDrag(panelToPreviewDesign(mousePos), shiftHeld);
+            return;
+        }
         if (sliderActive) {
             updateSliderFromMouse(mousePos.x);
             return;
@@ -1391,6 +1870,13 @@ private:
     }
 
     void handleMouseReleased() {
+        if (dragActive) {
+            dragActive = false;
+            dragElement.clear();
+            dragHandle = HandleKind::None;
+            dragUndoPushed = false;
+            rebuildRows();
+        }
         if (scrubCandidate) {
             if (!scrubActive) {
                 // Simple click: focus the numeric field for typed input.
@@ -1425,7 +1911,8 @@ private:
         editorui::drawText(target, f, left, sf::Vector2f(12.0f, statusPanel.position.y + 7.0f),
                             15, doc.dirty() ? sf::Color(255, 205, 120, 255) : sf::Color(190, 230, 190, 255));
 
-        std::string hint = "Ctrl/Cmd+S save | Ctrl/Cmd+Z undo | Ctrl/Cmd+Shift+Z redo | F3 close | Release packaging still needs gality_packer";
+        std::string hint = std::string("Snap ") + (snapToGrid ? "8px ON" : "OFF") +
+                           " | Ctrl/Cmd+S save | Ctrl/Cmd+Z undo | Ctrl/Cmd+Shift+Z redo | F3 close | Release packaging still needs gality_packer";
         editorui::drawText(target, f, hint, sf::Vector2f(12.0f, statusPanel.position.y + 29.0f),
                             13, sf::Color(155, 165, 185, 255));
 
@@ -1462,6 +1949,27 @@ private:
         }
     }
 
+    void drawPreviewSelection(sf::RenderTarget& target) {
+        if (selectedElement.empty()) return;
+        const auto g = geometryForElement(selectedElement);
+        if (!g.valid) return;
+        const auto& f = font();
+        const sf::FloatRect pr = editorui::mapPreviewDesignRectToPanel(g.rect, previewDisplayRect);
+        editorui::drawRect(target, pr, sf::Color(120, 175, 255, 24),
+                           sf::Color(120, 175, 255, 255), 2.0f);
+        editorui::drawText(target, f, selectedElement,
+                           sf::Vector2f(pr.position.x,
+                                        std::max(previewDisplayRect.position.y, pr.position.y - 18.0f)),
+                           12, sf::Color(160, 205, 255, 255));
+        if (!g.resizable) return;
+        for (const auto& [kind, center] : handleCenters(g.rect)) {
+            (void)kind;
+            const sf::Vector2f p = editorui::mapPreviewDesignToPanel(center, previewDisplayRect);
+            editorui::drawRect(target, editorui::makeRect(p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f),
+                               sf::Color(235, 242, 255, 255), sf::Color(90, 130, 220, 255), 1.5f);
+        }
+    }
+
     void drawPreviewPanel(sf::RenderTarget& target) {
         const auto& f = font();
         editorui::drawPanel(target, centerPanel, sf::Color(11, 13, 18, 255), sf::Color(55, 62, 78, 220));
@@ -1471,6 +1979,12 @@ private:
         editorui::drawText(target, f, sel, sf::Vector2f(centerPanel.position.x + 18.0f, 42.0f), 13,
                            sf::Color(165, 178, 205, 255));
 
+        editorui::drawCheckbox(target, snapToggleRect, snapToGrid);
+        editorui::drawText(target, f, "Snap 8px",
+                           sf::Vector2f(snapToggleRect.position.x + 26.0f,
+                                        snapToggleRect.position.y + 1.0f),
+                           13, sf::Color(195, 205, 225, 255));
+
         if (previewBufferReady) {
             sf::Sprite sprite(previewBuffer.getTexture());
             sprite.setScale(sf::Vector2f(previewDisplayRect.size.x / 1920.0f,
@@ -1478,6 +1992,7 @@ private:
             sprite.setPosition(previewDisplayRect.position);
             target.draw(sprite);
         }
+        drawPreviewSelection(target);
         editorui::drawRect(target, previewDisplayRect, sf::Color::Transparent,
                            sf::Color(90, 105, 140, 255), 2.0f);
     }
@@ -1681,6 +2196,10 @@ public:
         onReloadRequested = std::move(cb);
     }
 
+    void setQuitCallback(std::function<void()> cb) {
+        onQuitRequested = std::move(cb);
+    }
+
     bool initialize(const std::string& themePath = "assets/config/ui_theme.json",
                     const std::string& soundsPath = "assets/config/ui_sounds.json") {
         fontPtr = FontManager::instance().getFontPtr();
@@ -1723,6 +2242,30 @@ public:
 
     bool isVisible() const { return visible; }
     bool isInitialized() const { return initialized; }
+    bool isDirty() const { return doc.dirty(); }
+    bool isModalVisible() const { return modalVisible; }
+
+    // Requests hiding the editor, prompting first if the document is dirty.
+    void requestClose() {
+        if (!visible) return;
+        if (doc.dirty()) {
+            modalVisible = true;
+            pendingAction = ConfirmAction::CloseEditor;
+            computeModalLayout();
+            return;
+        }
+        setVisible(false);
+    }
+
+    // Returns true if quitting must wait for the confirmation modal.
+    bool requestQuit() {
+        if (!doc.dirty()) return false;
+        if (!visible) setVisible(true);
+        modalVisible = true;
+        pendingAction = ConfirmAction::QuitApp;
+        computeModalLayout();
+        return true;
+    }
 
     void setVisible(bool value) {
         visible = value;
@@ -1739,6 +2282,12 @@ public:
             sliderActive = false;
             nineDragPath.clear();
             nineDragMargin.clear();
+            dragActive = false;
+            dragElement.clear();
+            dragHandle = HandleKind::None;
+            dragUndoPushed = false;
+            modalVisible = false;
+            pendingAction = ConfirmAction::None;
         }
     }
 
@@ -1747,6 +2296,9 @@ public:
     bool handleEvent(const sf::Event& event, sf::Vector2f mousePosLogical) {
         if (!visible) return false;
         mouseLogical = mousePosLogical;
+        if (modalVisible) {
+            return handleModalEvent(event, mousePosLogical);
+        }
 
         if (const auto* keyBtn = event.getIf<sf::Event::KeyPressed>()) {
             const bool ctrl = keyBtn->control || keyBtn->system;
@@ -1758,6 +2310,25 @@ public:
                 if (keyBtn->shift) redo();
                 else undo();
                 return true;
+            }
+            if (focusKind == FieldKind::None && !selectedElement.empty()) {
+                const float step = keyBtn->shift ? 10.0f : 1.0f;
+                if (keyBtn->code == sf::Keyboard::Key::Left) {
+                    nudgeSelected(-step, 0.0f);
+                    return true;
+                }
+                if (keyBtn->code == sf::Keyboard::Key::Right) {
+                    nudgeSelected(step, 0.0f);
+                    return true;
+                }
+                if (keyBtn->code == sf::Keyboard::Key::Up) {
+                    nudgeSelected(0.0f, -step);
+                    return true;
+                }
+                if (keyBtn->code == sf::Keyboard::Key::Down) {
+                    nudgeSelected(0.0f, step);
+                    return true;
+                }
             }
             if (keyBtn->code == sf::Keyboard::Key::Escape) {
                 if (focusKind != FieldKind::None) {
@@ -1853,6 +2424,7 @@ public:
         drawPreviewPanel(target);
         drawInspector(target);
         drawStatusBar(target);
+        drawModal(target);
     }
 
     ThemeDocument& document() { return doc; }
