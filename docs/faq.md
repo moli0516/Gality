@@ -94,7 +94,7 @@ Gality is right for you if:
 
 | Build | Debug Tools | Optimization | Use Case |
 |---|---|---|---|
-| **Dev** (`build_dev.bat`) | ✅ Included (F1, F2, HotReload) | `RelWithDebInfo` | Development |
+| **Dev** (`build_dev.bat`) | ✅ Included (F1, F2, F3, HotReload) | `RelWithDebInfo` | Development |
 | **Prod** (`build_prod.bat`) | ❌ Excluded | `Release` | Distribution |
 
 **Always ship prod builds** to players. Dev builds include tools that allow
@@ -653,7 +653,9 @@ See [UI Guide § 10](ui_guide.md#10-character-scaling).
 python -m devtools.scripts.gality_packer assets data.pak
 ```
 
-**In dev builds**: You can use hot reload (F1 → Reload Theme).
+**In dev builds**: Loose `assets/config/ui_theme.json` is read at startup, and
+the F3 UI theme editor saves and reloads the live game UI immediately (see
+[UI Theme Editor](ui_editor.md)).
 
 ---
 
