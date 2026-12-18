@@ -19,6 +19,7 @@ This guide covers:
 10. [Character scaling](#10-character-scaling)
 11. [Common customizations](#11-common-customizations)
 12. [Hot reload (dev build)](#12-hot-reload-dev-build)
+13. [Main menu](#13-main-menu)
 
 ---
 
@@ -182,6 +183,70 @@ For CJK (Chinese/Japanese/Korean) content:
 | `dialogueFontSize` | int | 32 | Dialogue text font size |
 | `dialogueFont` | string | "regular" | Font name for dialogue |
 | `nameFont` | string | "regular" | Font name for speaker |
+
+### Dialogue Text Layout (`dialogueBox.text`, optional)
+
+These optional keys control the dialogue text layout and appearance without
+breaking existing files. When absent, the legacy keys above and the old
+25 px padding are used. When present they override the legacy keys.
+
+```json
+"dialogueBox": {
+  "text": {
+    "color": [30, 25, 20, 255],
+    "fontSize": 32,
+    "lineSpacing": 1.4,
+    "padding": { "left": 40, "top": 28, "right": 40, "bottom": 28 },
+    "outlineColor": [255, 255, 255, 200],
+    "outlineThickness": 1.5,
+    "shadowColor": [0, 0, 0, 160],
+    "shadowOffset": { "x": 2, "y": 3 }
+  }
+}
+```
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `color` | [r,g,b,a] | legacy `dialogueTextColor` | Dialogue text color |
+| `fontSize` | int > 0 | legacy `dialogueFontSize` | Dialogue text size |
+| `lineSpacing` | float > 0 | legacy ConfigManager value | Line height multiplier |
+| `padding` | object | `{25,25,25,25}` | Inner text padding measured from the box outer rectangle |
+| `outlineColor` | [r,g,b,a] | `[0,0,0,255]` | Text outline color |
+| `outlineThickness` | float >= 0 | `0` | Outline thickness; `> 0` enables outline unless legacy `textOutline.enabled` is set |
+| `shadowColor` | [r,g,b,a] | `[0,0,0,180]` | Text shadow color |
+| `shadowOffset` | `{x,y}` | `{2,2}` | Shadow offset; shadow is enabled when these keys are present unless legacy `textShadow.enabled` is set |
+
+Text wraps at the padded rectangle and glyphs outside it are clipped. Padding is
+relative to the box outer rectangle, so moving or resizing the box moves the
+text area with it.
+
+### Name Box Text Layout (`dialogueBox.nameBox.text`, optional)
+
+```json
+"dialogueBox": {
+  "nameBox": {
+    "text": {
+      "color": [40, 30, 25, 255],
+      "fontSize": 28,
+      "align": "center",
+      "padding": { "left": 20, "top": 8, "right": 20, "bottom": 8 },
+      "outlineColor": [255, 255, 255, 255],
+      "outlineThickness": 1.0,
+      "shadowColor": [0, 0, 0, 160],
+      "shadowOffset": { "x": 2, "y": 2 }
+    }
+  }
+}
+```
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `color` | [r,g,b,a] | legacy `nameTextColor` | Speaker name color |
+| `fontSize` | int > 0 | legacy `nameFontSize` | Name font size |
+| `align` | `"left" \| "center"` | `"left"` | Horizontal alignment; `"center"` also vertically centers the name |
+| `padding` | object | `{15,8,15,8}` | Padding from the name box outer rectangle |
+| `outlineColor` / `outlineThickness` | color / float | `[0,0,0,255]` / `0` | Optional name outline (`outlineThickness > 0` enables it) |
+| `shadowColor` / `shadowOffset` | color / `{x,y}` | `[0,0,0,180]` / `{2,2}` | Optional name shadow (presence enables it) |
 
 ### Coordinate System
 
@@ -856,4 +921,90 @@ For reference, here's the complete default `ui_theme.json`:
 
 ---
 
-**Last updated**: 2026-09-17
+## 13. Main Menu
+
+The main menu can optionally be styled from `ui_theme.json` through the
+`mainMenu` section. Background image, BGM, code-rain shader and sakura
+particles still come from `assets/config/title_menu.json`; when `mainMenu`
+is absent, the menu renders exactly from `title_menu.json`. When present,
+missing `mainMenu` fields fall back to defaults matching the current menu.
+
+```json
+"mainMenu": {
+  "title": {
+    "text": "GALITY ENGINE DEMO",
+    "fontSize": 120,
+    "color": [255, 105, 180, 255],
+    "outlineColor": [80, 20, 50, 255],
+    "outlineThickness": 0,
+    "shadow": false,
+    "shadowColor": [0, 0, 0, 160],
+    "shadowOffset": { "x": 2, "y": 2 },
+    "anchor": "top-center",
+    "offsetX": 0,
+    "offsetY": 90,
+    "align": "center"
+  },
+  "subtitle": { "text": "A narrative engine built by engineers", "fontSize": 20,
+                "color": [180, 190, 210, 255], "anchor": "top-center",
+                "offsetX": 0, "offsetY": 320, "align": "center" },
+  "version": { "text": "v0.1.0", "fontSize": 16,
+               "color": [120, 130, 150, 255], "anchor": "top-left",
+               "offsetX": 1850, "offsetY": 1040, "align": "left" },
+  "buttonsLarge": {
+    "width": 400, "height": 65, "spacing": 20,
+    "layout": "vertical", "anchor": "top-center",
+    "offsetX": 0, "offsetY": 420, "fontSize": 28,
+    "normalBgColor": [20, 20, 40, 200],
+    "hoverBgColor": [60, 60, 120, 240],
+    "pressedBgColor": [35, 35, 75, 240],
+    "normalOutlineColor": [100, 100, 200, 255],
+    "hoverOutlineColor": [255, 215, 0, 255],
+    "pressedOutlineColor": [255, 215, 0, 255],
+    "normalTextColor": [255, 255, 255, 255],
+    "hoverTextColor": [255, 255, 255, 255],
+    "pressedTextColor": [255, 255, 255, 255],
+    "normalImage": { "enabled": false, "texturePath": "", "left": 0, "right": 0, "top": 0, "bottom": 0 },
+    "hoverImage":  { "enabled": false, "texturePath": "", "left": 0, "right": 0, "top": 0, "bottom": 0 },
+    "buttons": [
+      { "action": "start", "text": "START GAME" },
+      { "action": "load", "text": "LOAD GAME" },
+      { "action": "gallery", "text": "GALLERY" }
+    ]
+  },
+  "buttonsSmall": {
+    "width": 190, "height": 65, "spacing": 20,
+    "layout": "horizontal", "anchor": "top-left",
+    "offsetX": 755, "offsetY": 675, "fontSize": 22,
+    "buttons": [
+      { "action": "settings", "text": "SETTINGS" },
+      { "action": "exit", "text": "EXIT",
+        "hoverBgColor": [140, 50, 50, 240],
+        "hoverOutlineColor": [255, 100, 100, 255] }
+    ]
+  }
+}
+```
+
+- `title` / `subtitle` / `version`: `text`, `fontSize`, `color`,
+  `outlineColor`, `outlineThickness`, `shadow` (bool), `shadowColor`,
+  `shadowOffset {x,y}`, `anchor`, `offsetX`, `offsetY`, `align`
+  (`"left"`, `"center"`, `"right"`).
+- Group keys: `width`, `height`, `spacing`, `layout` (`"vertical"` or
+  `"horizontal"`), `anchor`, `offsetX`, `offsetY`, `fontSize`, per-state colors
+  (`normal/hover/pressed` × `BgColor`/`OutlineColor`/`TextColor`), optional
+  `normalImage` / `hoverImage` nine-slice configs, and `buttons` entries with
+  `action`, `text` and optional per-button color overrides using the same color
+  key names.
+- Anchors: `top-left`, `top-center`, `top-right`, `middle-left`,
+  `middle-center`, `middle-right`, `bottom-left`, `bottom-center`,
+  `bottom-right`. Group offsets shift the group box from that anchor; text
+  offsets shift the text anchor point according to `align`.
+- If a group nine-slice image is disabled or missing, buttons fall back to the
+  solid-color rectangles. Placeholder menu sprites live at
+  `assets/ui/ui_menu_button_normal.png` and `assets/ui/ui_menu_button_hover.png`
+  (see [ui_sprite_standard.md](ui_sprite_standard.md)).
+
+---
+
+**Last updated**: 2026-12-18
