@@ -271,9 +271,23 @@ int main() {
     }
     FontManager::instance().initialize(theme.fonts.available, theme.fonts.defaultName);
 
-    testChoiceUI(theme, false);
+    const bool haveLegacyChoice =
+        std::filesystem::exists("assets/ui/choice_normal.png") &&
+        std::filesystem::exists("assets/ui/choice_hover.png");
+    const bool haveLegacyDialogue =
+        std::filesystem::exists("assets/ui/dialogue_box.png") &&
+        std::filesystem::exists("assets/ui/name_box.png");
+    if (haveLegacyChoice) {
+        testChoiceUI(theme, false);
+    } else {
+        std::cout << "SKIP: legacy choice sprites not present\n";
+    }
     testChoiceUI(theme, true);
-    testDialogueBox(theme, false);
+    if (haveLegacyDialogue) {
+        testDialogueBox(theme, false);
+    } else {
+        std::cout << "SKIP: legacy dialogue sprites not present\n";
+    }
     testDialogueBox(theme, true);
 
     ThemeEditor ed;
@@ -296,7 +310,11 @@ int main() {
     check(ed.selectedElement == "notificationChapter" && ed.showChapterNotificationPreview,
           "Selecting chapter notification enables its preview sample");
     ed.showChapterNotificationPreview = false;
-    testEditorPreviewCells(ed, "assets/ui/choice_normal.png", 798, 561, "legacy");
+    if (std::filesystem::exists("assets/ui/choice_normal.png")) {
+        testEditorPreviewCells(ed, "assets/ui/choice_normal.png", 798, 561, "legacy");
+    } else {
+        std::cout << "SKIP: legacy choice sprite not present for editor preview\n";
+    }
 
     nlohmann::json j = nlohmann::json::parse(ed.doc.compactString());
     j["choiceUI"]["normalImage"]["texturePath"] = "assets/ui/ui_choice_normal.png";
