@@ -102,7 +102,7 @@ private:
             "buttonWidth", "buttonHeight",
             "fontSize", "nameFontSize", "dialogueFontSize",
             "titleFontSize", "subtitleFontSize",
-            "lineWidth", "lineHeight", "accentWidth",
+            "lineWidth", "lineHeight", "accentWidth", "lineSpacing",
             "slideDuration", "infoDuration", "chapterDuration", "skipInterval",
             "pixelScale"
         };
@@ -115,7 +115,7 @@ private:
     static bool isNonNegativeKey(const std::string& key) {
         static const char* keys[] = {
             "padding", "marginX", "marginY",
-            "left", "right", "top", "bottom"
+            "left", "right", "top", "bottom", "outlineThickness"
         };
         for (const char* k : keys) {
             if (key == k) return true;
@@ -205,12 +205,25 @@ private:
             return;
         }
 
-        if (!pathStr.empty() && isNonNegativeKey(key)) {
+        if (!pathStr.empty() && isNonNegativeKey(key) &&
+            !value.is_object() && !value.is_array()) {
             if (!value.is_number()) {
                 errors.push_back({pathStr, "must be a number greater than or equal to 0"});
             } else if (value.get<double>() < 0.0) {
                 errors.push_back({pathStr, "must be greater than or equal to 0"});
             }
+        }
+
+        if (!pathStr.empty() && key == "align") {
+            if (!value.is_string()) {
+                errors.push_back({pathStr, "align must be \"left\", \"center\" or \"right\""});
+            } else {
+                const std::string a = value.get<std::string>();
+                if (a != "left" && a != "center" && a != "right") {
+                    errors.push_back({pathStr, "align must be \"left\", \"center\" or \"right\""});
+                }
+            }
+            return;
         }
 
         if (value.is_object()) {
@@ -589,6 +602,84 @@ public:
                     if (!v.is_number() || v.get<double>() <= 0.0) {
                         errors.push_back({std::string("characterScaling.") + key,
                                           "must be a number greater than 0"});
+                    }
+                }
+            }
+        }
+        if (root.contains("dialogueBox") && root["dialogueBox"].is_object()) {
+            const auto& db = root["dialogueBox"];
+            auto checkPaddingArea = [&](const Json& textObj, const std::string& base,
+                                        double boxW, double boxH) {
+                if (!textObj.is_object()) return;
+                if (!textObj.contains("padding")) return;
+                const auto& pad = textObj["padding"];
+                const std::string padPath = base + ".padding";
+                if (!pad.is_object()) {
+                    errors.push_back({padPath, "padding must be an object with left/top/right/bottom"});
+                    return;
+                }
+                for (const char* side : {"left", "top", "right", "bottom"}) {
+                    if (!pad.contains(side)) {
+                        errors.push_back({padPath + "." + side, "missing padding value"});
+                        continue;
+                    }
+                    const auto& v = pad[side];
+                    if (!v.is_number()) {
+                        errors.push_back({padPath + "." + side, "must be a number"});
+                    } else if (v.get<double>() < 0.0) {
+                        errors.push_back({padPath + "." + side, "must be >= 0"});
+                    }
+                }
+                if (!pad.contains("left") || !pad.contains("top") ||
+                    !pad.contains("right") || !pad.contains("bottom") ||
+                    !pad["left"].is_number() || !pad["top"].is_number() ||
+                    !pad["right"].is_number() || !pad["bottom"].is_number()) {
+                    return;
+                }
+                const double left = pad["left"].get<double>();
+                const double top = pad["top"].get<double>();
+                const double right = pad["right"].get<double>();
+                const double bottom = pad["bottom"].get<double>();
+                if (boxW - left - right <= 0.0 || boxH - top - bottom <= 0.0) {
+                    errors.push_back({base + ".padding",
+                                      "padded text area must not be empty"});
+                }
+            };
+
+            const double boxW = db.value("width", 1760.0);
+            const double boxH = db.value("height", 280.0);
+            if (db.contains("text") && db["text"].is_object()) {
+                const auto& t = db["text"];
+                checkPaddingArea(t, "dialogueBox.text", boxW, boxH);
+                if (t.contains("lineSpacing") &&
+                    (!t["lineSpacing"].is_number() || t["lineSpacing"].get<double>() <= 0.0)) {
+                    errors.push_back({"dialogueBox.text.lineSpacing",
+                                      "must be a number greater than 0"});
+                }
+                if (t.contains("shadowOffset") && !t["shadowOffset"].is_object()) {
+                    errors.push_back({"dialogueBox.text.shadowOffset",
+                                      "must be an object with x and y"});
+                }
+            }
+            if (db.contains("nameBox") && db["nameBox"].is_object() &&
+                db["nameBox"].contains("text")) {
+                const auto& nt = db["nameBox"]["text"];
+                if (!nt.is_object()) {
+                    errors.push_back({"dialogueBox.nameBox.text", "must be an object"});
+                } else {
+                    const double nameW = db.value("nameBoxWidth", 320.0);
+                    const double nameH = db.value("nameBoxHeight", 60.0);
+                    checkPaddingArea(nt, "dialogueBox.nameBox.text", nameW, nameH);
+                    if (nt.contains("align") && nt["align"].is_string()) {
+                        const std::string a = nt["align"].get<std::string>();
+                        if (a != "left" && a != "center") {
+                            errors.push_back({"dialogueBox.nameBox.text.align",
+                                              "must be \"left\" or \"center\""});
+                        }
+                    }
+                    if (nt.contains("shadowOffset") && !nt["shadowOffset"].is_object()) {
+                        errors.push_back({"dialogueBox.nameBox.text.shadowOffset",
+                                          "must be an object with x and y"});
                     }
                 }
             }

@@ -93,6 +93,44 @@ struct FontConfig {
 };
 
 // ============================================================================
+// 文字內距 / 對話框與名字框文字樣式
+// ============================================================================
+struct TextPaddingConfig {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+};
+
+struct DialogueTextStyle {
+    sf::Color color{255, 255, 255, 255};
+    unsigned int fontSize = 32;
+    float lineSpacing = -1.0f; // < 0: use ConfigManager lineSpacing (legacy default)
+    TextPaddingConfig padding{25.0f, 25.0f, 25.0f, 25.0f};
+
+    bool fontSizeFromTheme = false;
+    bool lineSpacingFromTheme = false;
+    bool outlineFromTheme = false;
+    bool shadowFromTheme = false;
+};
+
+struct NameBoxTextStyle {
+    sf::Color color{255, 220, 0, 255};
+    unsigned int fontSize = 28;
+    std::string align = "left";
+    TextPaddingConfig padding{15.0f, 8.0f, 15.0f, 8.0f};
+
+    bool outlineEnabled = false;
+    sf::Color outlineColor{0, 0, 0, 255};
+    float outlineThickness = 1.5f;
+
+    bool shadowEnabled = false;
+    sf::Color shadowColor{0, 0, 0, 180};
+    float shadowOffsetX = 2.0f;
+    float shadowOffsetY = 2.0f;
+};
+
+// ============================================================================
 // 對話框樣式
 // ============================================================================
 struct DialogueBoxStyle {
@@ -117,6 +155,10 @@ struct DialogueBoxStyle {
     // ⚠️ 文字效果
     TextShadowStyle textShadow;
     TextOutlineStyle textOutline;
+
+    // 對話框 / 名字框文字配置（新 optional keys；預設沿用舊外觀）
+    DialogueTextStyle text;
+    NameBoxTextStyle nameBoxText;
 
     // 九宮格圖片
     NineSliceConfig backgroundImage;
@@ -222,6 +264,53 @@ private:
             );
         }
         return sf::Color::White;
+    }
+
+    static TextPaddingConfig parseTextPadding(const json& j, const TextPaddingConfig& def) {
+        TextPaddingConfig cfg = def;
+        if (!j.is_object()) return cfg;
+        cfg.left = j.value("left", def.left);
+        cfg.top = j.value("top", def.top);
+        cfg.right = j.value("right", def.right);
+        cfg.bottom = j.value("bottom", def.bottom);
+        return cfg;
+    }
+
+    static bool parseOutlineKeys(const json& j, sf::Color& color, float& thickness) {
+        bool any = false;
+        if (j.contains("outlineColor")) {
+            color = parseColor(j["outlineColor"]);
+            any = true;
+        }
+        if (j.contains("outlineThickness") && j["outlineThickness"].is_number()) {
+            thickness = j["outlineThickness"].get<float>();
+            any = true;
+        }
+        return any;
+    }
+
+    static bool parseShadowKeys(const json& j, sf::Color& color,
+                                float& offsetX, float& offsetY) {
+        bool any = false;
+        if (j.contains("shadowColor")) {
+            color = parseColor(j["shadowColor"]);
+            any = true;
+        }
+        if (j.contains("shadowOffset") && j["shadowOffset"].is_object()) {
+            const auto& off = j["shadowOffset"];
+            offsetX = off.value("x", offsetX);
+            offsetY = off.value("y", offsetY);
+            any = true;
+        }
+        if (j.contains("shadowOffsetX") && j["shadowOffsetX"].is_number()) {
+            offsetX = j["shadowOffsetX"].get<float>();
+            any = true;
+        }
+        if (j.contains("shadowOffsetY") && j["shadowOffsetY"].is_number()) {
+            offsetY = j["shadowOffsetY"].get<float>();
+            any = true;
+        }
+        return any;
     }
 
     static NineSliceConfig parseNineSlice(const json& j, const NineSliceConfig& def) {
@@ -459,6 +548,94 @@ public:
                     dialogueStyle.textOutline.thickness = to.value("thickness", 1.5f);
                     if (to.contains("color")) {
                         dialogueStyle.textOutline.color = parseColor(to["color"]);
+                    }
+                }
+
+                // 新式文字設定（optional；預設同步舊 keys 以維持外觀）
+                dialogueStyle.text.color = dialogueStyle.dialogueTextColor;
+                dialogueStyle.text.fontSize = dialogueStyle.dialogueFontSize;
+                dialogueStyle.nameBoxText.color = dialogueStyle.nameTextColor;
+                dialogueStyle.nameBoxText.fontSize = dialogueStyle.nameFontSize;
+
+                if (db.contains("text") && db["text"].is_object()) {
+                    const auto& t = db["text"];
+                    if (t.contains("color")) {
+                        dialogueStyle.text.color = parseColor(t["color"]);
+                    }
+                    if (t.contains("fontSize") && t["fontSize"].is_number()) {
+                        const unsigned int fs = static_cast<unsigned int>(
+                            std::max(1.0, std::round(t["fontSize"].get<double>())));
+                        dialogueStyle.text.fontSize = fs;
+                        dialogueStyle.dialogueFontSize = fs;
+                        dialogueStyle.text.fontSizeFromTheme = true;
+                    }
+                    if (t.contains("lineSpacing") && t["lineSpacing"].is_number()) {
+                        dialogueStyle.text.lineSpacing = t["lineSpacing"].get<float>();
+                        dialogueStyle.text.lineSpacingFromTheme = true;
+                    }
+                    if (t.contains("padding")) {
+                        dialogueStyle.text.padding = parseTextPadding(
+                            t["padding"], dialogueStyle.text.padding);
+                    }
+                    if (parseOutlineKeys(t, dialogueStyle.textOutline.color,
+                                         dialogueStyle.textOutline.thickness)) {
+                        dialogueStyle.text.outlineFromTheme = true;
+                        const bool legacyExplicit =
+                            db.contains("textOutline") && db["textOutline"].is_object() &&
+                            db["textOutline"].contains("enabled");
+                        if (!legacyExplicit) {
+                            dialogueStyle.textOutline.enabled =
+                                dialogueStyle.textOutline.thickness > 0.0f;
+                        }
+                    }
+                    if (parseShadowKeys(t, dialogueStyle.textShadow.color,
+                                        dialogueStyle.textShadow.offsetX,
+                                        dialogueStyle.textShadow.offsetY)) {
+                        dialogueStyle.text.shadowFromTheme = true;
+                        const bool legacyExplicit =
+                            db.contains("textShadow") && db["textShadow"].is_object() &&
+                            db["textShadow"].contains("enabled");
+                        if (!legacyExplicit) {
+                            dialogueStyle.textShadow.enabled = true;
+                        }
+                    }
+                }
+
+                if (db.contains("nameBox") && db["nameBox"].is_object() &&
+                    db["nameBox"].contains("text") && db["nameBox"]["text"].is_object()) {
+                    const auto& nt = db["nameBox"]["text"];
+                    if (nt.contains("color")) {
+                        dialogueStyle.nameBoxText.color = parseColor(nt["color"]);
+                    }
+                    if (nt.contains("fontSize") && nt["fontSize"].is_number()) {
+                        const unsigned int fs = static_cast<unsigned int>(
+                            std::max(1.0, std::round(nt["fontSize"].get<double>())));
+                        dialogueStyle.nameBoxText.fontSize = fs;
+                        dialogueStyle.nameFontSize = fs;
+                    }
+                    if (nt.contains("align") && nt["align"].is_string()) {
+                        const std::string a = nt["align"].get<std::string>();
+                        if (a == "left" || a == "center") {
+                            dialogueStyle.nameBoxText.align = a;
+                        }
+                    }
+                    if (nt.contains("padding")) {
+                        dialogueStyle.nameBoxText.padding = parseTextPadding(
+                            nt["padding"], dialogueStyle.nameBoxText.padding);
+                    }
+                    const bool outlineAny = parseOutlineKeys(
+                        nt, dialogueStyle.nameBoxText.outlineColor,
+                        dialogueStyle.nameBoxText.outlineThickness);
+                    if (outlineAny) {
+                        dialogueStyle.nameBoxText.outlineEnabled =
+                            dialogueStyle.nameBoxText.outlineThickness > 0.0f;
+                    }
+                    const bool shadowAny = parseShadowKeys(
+                        nt, dialogueStyle.nameBoxText.shadowColor,
+                        dialogueStyle.nameBoxText.shadowOffsetX,
+                        dialogueStyle.nameBoxText.shadowOffsetY);
+                    if (shadowAny) {
+                        dialogueStyle.nameBoxText.shadowEnabled = true;
                     }
                 }
 

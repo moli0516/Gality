@@ -32,6 +32,7 @@ struct GlyphStyle {
 struct FormattedGlyph {
     char32_t codepoint = 0;
     sf::Vector2f position{0.0f, 0.0f};
+    float advance = 0.0f;
     GlyphStyle style;
     float pauseDuration = 0.0f;
     float glitchSeed = 0.0f;
@@ -224,7 +225,7 @@ private:
         sf::String sfRaw = sf::String::fromUtf8(rawText.begin(), rawText.end());
         std::u32string u32Str = sfRaw.toUtf32();
 
-        std::vector<sf::Color> colorStack = { sf::Color::White };
+        std::vector<sf::Color> colorStack = { style.text.color };
         std::vector<bool> shakeStack = { false };
         std::vector<bool> glitchStack = { false };
         std::vector<float> speedStack = { -1.0f };
@@ -324,22 +325,23 @@ private:
 
         const sf::Font& font = getFont();
 
-        float padding = 25.0f;
-        float startX = boxShape.getPosition().x + padding;
-        float startY = boxShape.getPosition().y + padding;
-        float maxX = boxShape.getPosition().x + boxShape.getSize().x - padding;
-        // ⚠️ 從設定讀取行距倍率（優先於 ui_theme.json）
-        float lineSpacing = ConfigManager::config.text.lineSpacing;
-        if (lineSpacing < 0.8f) lineSpacing = 0.8f;
-        if (lineSpacing > 3.0f) lineSpacing = 3.0f;
+        const auto& pad = style.text.padding;
+        float startX = style.posX + pad.left;
+        float startY = style.posY + pad.top;
+        float maxX = style.posX + style.width - pad.right;
+        if (maxX < startX + 1.0f) maxX = startX + 1.0f;
+
+        float lineSpacing = style.text.lineSpacingFromTheme
+                                ? style.text.lineSpacing
+                                : ConfigManager::config.text.lineSpacing;
+        if (style.text.lineSpacingFromTheme) {
+            if (lineSpacing < 0.1f) lineSpacing = 0.1f;
+        } else {
+            if (lineSpacing < 0.8f) lineSpacing = 0.8f;
+            if (lineSpacing > 3.0f) lineSpacing = 3.0f;
+        }
         float lineHeight = style.dialogueFontSize * lineSpacing;
         currentLineSpacing = lineSpacing;
-
-        if (style.backgroundImage.enabled) {
-            startX = style.posX + padding;
-            startY = style.posY + padding;
-            maxX = style.posX + style.width - padding;
-        }
 
         float currX = startX;
         float currY = startY;
@@ -391,6 +393,7 @@ private:
             FormattedGlyph fg;
             fg.codepoint = cp;
             fg.position = sf::Vector2f(currX, currY);
+            fg.advance = advanceX;
             fg.style = item.style;
             fg.pauseDuration = item.pause;
 
@@ -514,6 +517,146 @@ public:
         onSFXCallback = cb;
     }
 
+    sf::FloatRect getDialogueTextRect() const {
+        const auto& pad = style.text.padding;
+        const float w = std::max(0.0f, style.width - pad.left - pad.right);
+        const float h = std::max(0.0f, style.height - pad.top - pad.bottom);
+        return sf::FloatRect(sf::Vector2f(style.posX + pad.left, style.posY + pad.top),
+                             sf::Vector2f(w, h));
+    }
+
+    sf::FloatRect getNameBoxTextRect() const {
+        const auto& pad = style.nameBoxText.padding;
+        const float w = std::max(0.0f, style.nameBoxWidth - pad.left - pad.right);
+        const float h = std::max(0.0f, style.nameBoxHeight - pad.top - pad.bottom);
+        return sf::FloatRect(sf::Vector2f(style.nameBoxPosX + pad.left, style.nameBoxPosY + pad.top),
+                             sf::Vector2f(w, h));
+    }
+
+    const std::vector<FormattedGlyph>& getGlyphs() const { return glyphs; }
+    const DialogueBoxStyle& getStyle() const { return style; }
+
+    bool isDialogueGlyphClipped(const FormattedGlyph& fg) const {
+        const sf::FloatRect r = getDialogueTextRect();
+        if (!(r.size.x > 0.0f) || !(r.size.y > 0.0f)) return true;
+        const float lineHeight = style.dialogueFontSize * std::max(0.1f, currentLineSpacing);
+        if (fg.position.x < r.position.x - 0.5f) return true;
+        if (fg.position.x + fg.advance > r.position.x + r.size.x + 0.5f) return true;
+        if (fg.position.y < r.position.y - 0.5f) return true;
+        if (fg.position.y + lineHeight > r.position.y + r.size.y + 0.5f) return true;
+        return false;
+    }
+
+    void layoutNameText() {
+        const sf::FloatRect r = getNameBoxTextRect();
+        nameText.setCharacterSize(style.nameFontSize);
+        nameText.setFillColor(style.nameBoxText.color);
+        if (style.nameBoxText.align == "center") {
+            const sf::FloatRect b = nameText.getLocalBounds();
+            nameText.setPosition(sf::Vector2f(
+                r.position.x + (r.size.x - b.size.x) * 0.5f,
+                r.position.y + (r.size.y - b.size.y) * 0.5f));
+        } else {
+            nameText.setPosition(r.position);
+        }
+    }
+
+    std::vector<sf::String> wrapNameLines(const sf::Font& font, const std::string& text,
+                                          float maxWidth) const {
+        std::vector<sf::String> lines;
+        sf::String sfText = sf::String::fromUtf8(text.begin(), text.end());
+        const std::u32string u32 = sfText.toUtf32();
+        if (u32.empty()) return lines;
+
+        std::u32string current;
+        float currentWidth = 0.0f;
+        for (char32_t cp : u32) {
+            if (cp == U'\n') {
+                lines.emplace_back(current);
+                current.clear();
+                currentWidth = 0.0f;
+                continue;
+            }
+            const auto& glyph = font.getGlyph(cp, style.nameFontSize, false);
+            float advance = glyph.advance;
+            if (advance <= 0.0f) advance = static_cast<float>(style.nameFontSize);
+            if (!current.empty() && currentWidth + advance > maxWidth + 0.5f) {
+                lines.emplace_back(current);
+                current.clear();
+                currentWidth = 0.0f;
+            }
+            current.push_back(cp);
+            currentWidth += advance;
+        }
+        if (!current.empty()) lines.emplace_back(current);
+        return lines;
+    }
+
+    void drawNameText(sf::RenderTarget& target) {
+        if (nameText.getString().isEmpty()) return;
+        const sf::FloatRect rect = getNameBoxTextRect();
+        if (!(rect.size.x > 0.0f) || !(rect.size.y > 0.0f)) return;
+
+        const sf::Font& font = getFont();
+        const bool effects = style.nameBoxText.outlineEnabled || style.nameBoxText.shadowEnabled;
+        std::vector<sf::String> lines = wrapNameLines(font, rawSpeakerText, rect.size.x);
+        if (lines.empty()) return;
+
+        if (!effects && lines.size() == 1) {
+            layoutNameText();
+            target.draw(nameText);
+            return;
+        }
+
+        const float lineHeight = static_cast<float>(style.nameFontSize) * 1.2f;
+        float startY = rect.position.y;
+        if (style.nameBoxText.align == "center") {
+            const float totalHeight = static_cast<float>(lines.size()) * lineHeight;
+            startY += std::max(0.0f, (rect.size.y - totalHeight) * 0.5f);
+        }
+
+        for (size_t i = 0; i < lines.size(); ++i) {
+            if (lines[i].isEmpty()) continue;
+            const float y = startY + static_cast<float>(i) * lineHeight;
+            if (y < rect.position.y - 0.5f) continue;
+            if (y + lineHeight > rect.position.y + rect.size.y + 0.5f) break;
+
+            sf::Text lineText(font, lines[i], style.nameFontSize);
+            const sf::FloatRect lb = lineText.getLocalBounds();
+            if (lb.size.x > rect.size.x + 1.0f) continue;
+            float x = rect.position.x;
+            if (style.nameBoxText.align == "center") {
+                x += (rect.size.x - lb.size.x) * 0.5f;
+            }
+            lineText.setPosition(sf::Vector2f(x, y));
+
+            if (style.nameBoxText.shadowEnabled) {
+                sf::Text shadow = lineText;
+                shadow.setFillColor(style.nameBoxText.shadowColor);
+                shadow.setPosition(sf::Vector2f(
+                    x + style.nameBoxText.shadowOffsetX,
+                    y + style.nameBoxText.shadowOffsetY));
+                target.draw(shadow);
+            }
+            if (style.nameBoxText.outlineEnabled) {
+                const float t = style.nameBoxText.outlineThickness;
+                const float offsets[8][2] = {
+                    {-t, -t}, {0, -t}, {t, -t},
+                    {-t,  0},          {t,  0},
+                    {-t,  t}, {0,  t}, {t,  t}
+                };
+                for (const auto& [dx, dy] : offsets) {
+                    sf::Text outline = lineText;
+                    outline.setFillColor(style.nameBoxText.outlineColor);
+                    outline.setPosition(sf::Vector2f(x + dx, y + dy));
+                    target.draw(outline);
+                }
+            }
+            lineText.setFillColor(style.nameBoxText.color);
+            target.draw(lineText);
+        }
+    }
+
     // ========================================================================
     // 套用主題
     // ========================================================================
@@ -597,27 +740,41 @@ public:
         }
 
         nameText.setCharacterSize(style.nameFontSize);
-        nameText.setFillColor(style.nameTextColor);
-        nameText.setPosition(sf::Vector2f(style.nameBoxPosX + 15.f, style.nameBoxPosY + 8.f));
+        nameText.setFillColor(style.nameBoxText.color);
+        layoutNameText();
 
         buildFunctionButtons();
         if (applyOverrides) {
             applyConfigOverrides();
         }
+
+        if (!rawBodyText.empty()) {
+            const size_t previousVisible = visibleCharCount;
+            const bool wasCompleted = isCompleted;
+            auto parsedList = parseInlineTags(rawBodyText);
+            buildLayout(parsedList);
+            visibleCharCount = std::min(previousVisible, totalCharCount);
+            isCompleted = wasCompleted || (visibleCharCount >= totalCharCount);
+        }
     }
 
     void applyConfigOverrides() {
-        // 字型大小
-        float cfgFontSize = ConfigManager::config.text.fontSize;
-        if (cfgFontSize > 0.0f && cfgFontSize != static_cast<float>(style.dialogueFontSize)) {
-            style.dialogueFontSize = static_cast<unsigned int>(cfgFontSize);
+        // 字型大小（theme 的 dialogueBox.text.fontSize 有指定時優先）
+        if (!style.text.fontSizeFromTheme) {
+            float cfgFontSize = ConfigManager::config.text.fontSize;
+            if (cfgFontSize > 0.0f && cfgFontSize != static_cast<float>(style.dialogueFontSize)) {
+                style.dialogueFontSize = static_cast<unsigned int>(cfgFontSize);
+                style.text.fontSize = style.dialogueFontSize;
+            }
         }
 
-        // 文字陰影
-        style.textShadow.enabled = ConfigManager::config.text.enableTextShadow;
-
-        // 文字描邊
-        style.textOutline.enabled = ConfigManager::config.text.enableTextOutline;
+        // 文字陰影 / 描邊（theme 新 keys 有指定時不覆蓋）
+        if (!style.text.shadowFromTheme) {
+            style.textShadow.enabled = ConfigManager::config.text.enableTextShadow;
+        }
+        if (!style.text.outlineFromTheme) {
+            style.textOutline.enabled = ConfigManager::config.text.enableTextOutline;
+        }
 
         // 對話框背景透明度
         float bgOpacity = ConfigManager::config.text.dialogueBoxOpacity;
@@ -641,6 +798,7 @@ public:
         rawBodyText = text;
 
         nameText.setString(sf::String::fromUtf8(speaker.begin(), speaker.end()));
+        layoutNameText();
 
         auto parsedList = parseInlineTags(text);
         buildLayout(parsedList);
@@ -775,20 +933,23 @@ public:
 
         bool needRebuild = false;
 
-        if (std::abs(cfgFontSize - lastAppliedFontSize) > 0.5f) {
+        if (!style.text.fontSizeFromTheme &&
+            std::abs(cfgFontSize - lastAppliedFontSize) > 0.5f) {
             style.dialogueFontSize = static_cast<unsigned int>(cfgFontSize);
+            style.text.fontSize = style.dialogueFontSize;
             lastAppliedFontSize = cfgFontSize;
             needRebuild = true;
         }
-        if (std::abs(cfgLineSpacing - lastAppliedLineSpacing) > 0.01f) {
+        if (!style.text.lineSpacingFromTheme &&
+            std::abs(cfgLineSpacing - lastAppliedLineSpacing) > 0.01f) {
             lastAppliedLineSpacing = cfgLineSpacing;
             needRebuild = true;
         }
-        if (cfgTextShadow != lastAppliedTextShadow) {
+        if (!style.text.shadowFromTheme && cfgTextShadow != lastAppliedTextShadow) {
             style.textShadow.enabled = cfgTextShadow;
             lastAppliedTextShadow = cfgTextShadow;
         }
-        if (cfgTextOutline != lastAppliedTextOutline) {
+        if (!style.text.outlineFromTheme && cfgTextOutline != lastAppliedTextOutline) {
             style.textOutline.enabled = cfgTextOutline;
             lastAppliedTextOutline = cfgTextOutline;
         }
@@ -978,7 +1139,7 @@ public:
             } else {
                 target.draw(nameBoxShape);
             }
-            target.draw(nameText);
+            drawNameText(target);
         }
 
         const sf::Font& font = getFont();
@@ -990,6 +1151,7 @@ public:
         if (style.textShadow.enabled) {
             for (size_t i = 0; i < charsToRender; ++i) {
                 const auto& fg = glyphs[i];
+                if (isDialogueGlyphClipped(fg)) continue;
                 std::u32string singleCharStr(1, fg.codepoint);
                 sf::String sfChar(singleCharStr);
 
@@ -1017,6 +1179,7 @@ public:
 
             for (size_t i = 0; i < charsToRender; ++i) {
                 const auto& fg = glyphs[i];
+                if (isDialogueGlyphClipped(fg)) continue;
                 std::u32string singleCharStr(1, fg.codepoint);
                 sf::String sfChar(singleCharStr);
 
@@ -1037,6 +1200,7 @@ public:
         // === 第三遍：主文字 + 動畫 ===
         for (size_t i = 0; i < charsToRender; ++i) {
             const auto& fg = glyphs[i];
+            if (isDialogueGlyphClipped(fg)) continue;
             std::u32string singleCharStr(1, fg.codepoint);
             sf::String sfChar(singleCharStr);
 
