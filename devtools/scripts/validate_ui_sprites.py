@@ -3,8 +3,10 @@
 
 Checks every nine-slice entry: file exists, PNG format, RGBA, size, border fit,
 minimum center area, edge-strip uniformity, non-empty corner alpha and matching
-sizes across states. Legacy files (names not starting with "ui_") are reported
-as warnings; use --strict to turn warnings into errors.
+sizes across states. This includes dialogue HUD button images
+(`dialogueButtons.normalImage` / `hoverImage`) and main menu button images.
+Legacy files (names not starting with "ui_") are reported as warnings; use
+--strict to turn warnings into errors.
 """
 from __future__ import annotations
 
@@ -225,6 +227,12 @@ def display_size_for(root: dict, path: Tuple[str, ...]) -> Optional[Tuple[float,
     if top == "dialogueButtons":
         b = root.get("dialogueButtons", {})
         return b.get("buttonWidth"), b.get("buttonHeight")
+    if top == "mainMenu" and len(path) > 2:
+        groups = root.get("mainMenu", {})
+        if isinstance(groups, dict):
+            group = groups.get(path[1], {})
+            if isinstance(group, dict):
+                return group.get("width"), group.get("height")
     return None
 
 

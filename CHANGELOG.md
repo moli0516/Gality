@@ -31,6 +31,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disabled inside the macOS `.app` bundle
 - **Docs**: [docs/ui_editor.md](docs/ui_editor.md)
 
+### Added — Dialogue HUD Button Nine-slice Images
+
+- **Optional HUD button images** — `dialogueButtons.normalImage` and
+  `dialogueButtons.hoverImage` use the existing nine-slice config structure;
+  when disabled/missing, the existing solid-color fallback is unchanged
+- **Rendering** — HUD buttons draw through `NineSliceSprite`, keeping centered
+  labels, hit testing, hover behavior and text colors; hover/active uses the
+  hover image
+- **Editor** — Dialogue Buttons inspector gains Normal Image / Hover Image
+  nine-slice sections (texture, margins, modes, pixel snap/scale, canvas and
+  sliced previews) applied to all HUD buttons
+- **Tooling/docs** — `ui_hud_button_normal.png` / `ui_hud_button_hover.png`
+  (96×36, borders 16/16/12/12) added to the placeholder generator, sprite
+  standard and validator coverage; `docs/ui_theme.md` documents the exact
+  enabling values
+
+### Added — Dialogue Text Layout & Main Menu Theme
+
+- **Dialogue / name box text settings** — optional `dialogueBox.text.*` and
+  `dialogueBox.nameBox.text.*` keys for color, font size, line spacing,
+  padding, outline and shadow; text wraps/clips inside the padded rectangle and
+  existing configs keep their old look
+- **Dev editor text tools** — inspector fields for the new text keys plus a
+  dashed padded-text overlay with draggable edge handles on the preview
+- **Main menu theme section** — optional `mainMenu` in `ui_theme.json` controls
+  title/subtitle/version text, large/small button groups, per-state colors and
+  optional normal/hover nine-slice images; rendered by the real `TitleMenu`
+  with background/BGM/particles still from `title_menu.json`
+- **Dev editor Main Menu scene** — `Game UI` / `Main Menu` preview switch,
+  real `TitleMenu` preview, selection/direct move, inspector editing and
+  editable button labels
+- **Menu button placeholder sprites** — `ui_menu_button_normal.png` /
+  `ui_menu_button_hover.png` (240×72, borders 32/32/24/24) added to the sprite
+  generator, validator and sprite standard
+- **Tests** — `tests/ui_text_mainmenu.cpp` covers padding/color/outline,
+  name alignment, main menu with/without images, theme round-trip and default
+  layout fidelity
+
 ### Changed — Nine-slice Rendering Revamp
 
 - **Rendering fixes** — nine-slice sprites now render from a single

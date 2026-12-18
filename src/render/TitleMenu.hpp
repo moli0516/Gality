@@ -10,9 +10,12 @@
 #include <memory>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
 #include "../render/WeatherSystem.hpp"
+#include "../render/NineSliceSprite.hpp"
+#include "../render/UItheme.hpp"
 
 using json = nlohmann::json;
 
@@ -43,9 +46,18 @@ struct MenuButtonConfig {
 
     sf::Color baseColor{20, 20, 40, 200};
     sf::Color hoverColor{60, 60, 120, 240};
+    sf::Color pressedColor{35, 35, 75, 240};
     sf::Color outlineColor{100, 100, 200, 255};
     sf::Color hoverOutlineColor{255, 215, 0, 255};
+    sf::Color pressedOutlineColor{255, 215, 0, 255};
     sf::Color textColor{255, 255, 255, 255};
+    sf::Color hoverTextColor{255, 255, 255, 255};
+    sf::Color pressedTextColor{255, 255, 255, 255};
+
+    std::string group; // "buttonsLarge" / "buttonsSmall" when built from ui_theme mainMenu
+
+    NineSliceConfig normalImage;
+    NineSliceConfig hoverImage;
 };
 
 struct MenuTextConfig {
@@ -54,6 +66,18 @@ struct MenuTextConfig {
     float posY = 0.0f;
     unsigned int fontSize = 24;
     sf::Color color{255, 255, 255, 255};
+
+    // Optional theme-style layout/effects. Anchor empty keeps legacy posX/posY.
+    sf::Color outlineColor{0, 0, 0, 255};
+    float outlineThickness = 0.0f;
+    bool shadow = false;
+    sf::Color shadowColor{0, 0, 0, 160};
+    float shadowOffsetX = 2.0f;
+    float shadowOffsetY = 2.0f;
+    std::string anchor = "";
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    std::string align = "left";
 };
 
 struct KenBurnsConfig {
@@ -91,6 +115,16 @@ private:
     MenuTextConfig versionConfig;
     std::vector<MenuButtonConfig> buttonConfigs;
 
+    // Optional ui_theme.json mainMenu overrides
+    MainMenuStyle themeStyle;
+    bool hasThemeStyle = false;
+    MenuTextConfig legacyTitleConfig;
+    MenuTextConfig legacySubtitleConfig;
+    MenuTextConfig legacyVersionConfig;
+    std::vector<MenuButtonConfig> legacyButtonConfigs;
+    bool legacyConfigSaved = false;
+    std::unordered_map<std::string, std::shared_ptr<sf::Texture>> themeTextureCache;
+
     // ===== BGM 設定 =====
     TitleBGMConfig bgmConfig;
     std::string currentBgmPath = "";
@@ -119,6 +153,11 @@ private:
         std::unique_ptr<sf::Text> text;
         std::string action;
         bool isHovered = false;
+        bool isPressed = false;
+        NineSliceSprite normalNine;
+        NineSliceSprite hoverNine;
+        std::shared_ptr<sf::Texture> normalTexture;
+        std::shared_ptr<sf::Texture> hoverTexture;
         MenuButtonConfig config;
 
         MenuButton() = default;
@@ -161,6 +200,21 @@ private:
         cfg.posY     = j.value("posY", def.posY);
         cfg.fontSize = j.value("fontSize", def.fontSize);
         if (j.contains("color")) cfg.color = parseColor(j["color"], def.color);
+        if (j.contains("outlineColor")) cfg.outlineColor = parseColor(j["outlineColor"], cfg.outlineColor);
+        cfg.outlineThickness = j.value("outlineThickness", def.outlineThickness);
+        if (j.contains("shadow")) {
+            if (j["shadow"].is_boolean()) cfg.shadow = j["shadow"].get<bool>();
+            else if (j["shadow"].is_object()) cfg.shadow = true;
+        }
+        if (j.contains("shadowColor")) cfg.shadowColor = parseColor(j["shadowColor"], cfg.shadowColor);
+        if (j.contains("shadowOffset") && j["shadowOffset"].is_object()) {
+            cfg.shadowOffsetX = j["shadowOffset"].value("x", def.shadowOffsetX);
+            cfg.shadowOffsetY = j["shadowOffset"].value("y", def.shadowOffsetY);
+        }
+        cfg.anchor = j.value("anchor", def.anchor);
+        cfg.offsetX = j.value("offsetX", def.offsetX);
+        cfg.offsetY = j.value("offsetY", def.offsetY);
+        cfg.align = j.value("align", def.align);
         return cfg;
     }
 
@@ -204,6 +258,15 @@ private:
 
         // 預設 BGM 為空（靜音）
         bgmConfig = TitleBGMConfig{};
+        saveLegacyConfig();
+    }
+
+    void saveLegacyConfig() {
+        legacyTitleConfig = titleConfig;
+        legacySubtitleConfig = subtitleConfig;
+        legacyVersionConfig = versionConfig;
+        legacyButtonConfigs = buttonConfigs;
+        legacyConfigSaved = true;
     }
 
     // ========================================================================
@@ -288,14 +351,19 @@ private:
 
                 if (btnJson.contains("baseColor"))         cfg.baseColor         = parseColor(btnJson["baseColor"],         cfg.baseColor);
                 if (btnJson.contains("hoverColor"))        cfg.hoverColor        = parseColor(btnJson["hoverColor"],        cfg.hoverColor);
+                if (btnJson.contains("pressedColor"))      cfg.pressedColor      = parseColor(btnJson["pressedColor"],      cfg.pressedColor);
                 if (btnJson.contains("outlineColor"))      cfg.outlineColor      = parseColor(btnJson["outlineColor"],      cfg.outlineColor);
                 if (btnJson.contains("hoverOutlineColor")) cfg.hoverOutlineColor = parseColor(btnJson["hoverOutlineColor"], cfg.hoverOutlineColor);
+                if (btnJson.contains("pressedOutlineColor")) cfg.pressedOutlineColor = parseColor(btnJson["pressedOutlineColor"], cfg.pressedOutlineColor);
                 if (btnJson.contains("textColor"))         cfg.textColor         = parseColor(btnJson["textColor"],         cfg.textColor);
+                if (btnJson.contains("hoverTextColor"))    cfg.hoverTextColor    = parseColor(btnJson["hoverTextColor"],    cfg.hoverTextColor);
+                if (btnJson.contains("pressedTextColor"))  cfg.pressedTextColor  = parseColor(btnJson["pressedTextColor"],  cfg.pressedTextColor);
 
                 buttonConfigs.push_back(cfg);
             }
         }
 
+        saveLegacyConfig();
         return true;
     }
 
@@ -395,47 +463,101 @@ private:
             sakuraWeather.reset();
         }
 
-        // ===== 標題 =====
-        if (!titleText) {
-            titleText = std::make_unique<sf::Text>(*fontPtr);
-        }
-        titleText->setFont(*fontPtr);
-        titleText->setString(sf::String::fromUtf8(titleConfig.text.begin(), titleConfig.text.end()));
-        titleText->setCharacterSize(titleConfig.fontSize);
-        titleText->setFillColor(titleConfig.color);
-        {
-            sf::FloatRect tb = titleText->getLocalBounds();
-            float x = (titleConfig.posX < 0.0f) ? (1920.0f - tb.size.x) * 0.5f : titleConfig.posX;
-            titleText->setPosition(sf::Vector2f(x, titleConfig.posY));
-        }
+        rebuildWidgets();
+    }
 
-        // ===== 副標題 =====
-        if (!subtitleText) {
-            subtitleText = std::make_unique<sf::Text>(*fontPtr);
-        }
-        subtitleText->setFont(*fontPtr);
-        subtitleText->setString(sf::String::fromUtf8(subtitleConfig.text.begin(), subtitleConfig.text.end()));
-        subtitleText->setCharacterSize(subtitleConfig.fontSize);
-        subtitleText->setFillColor(subtitleConfig.color);
-        {
-            sf::FloatRect sb = subtitleText->getLocalBounds();
-            float x = (subtitleConfig.posX < 0.0f) ? (1920.0f - sb.size.x) * 0.5f : subtitleConfig.posX;
-            subtitleText->setPosition(sf::Vector2f(x, subtitleConfig.posY));
-        }
+    // ========================================================================
+    // 主題文字 / 按鈕重建（不重新載入背景、Shader、粒子）
+    // ========================================================================
+    std::shared_ptr<sf::Texture> getThemeTexture(const std::string& path) {
+        if (path.empty()) return nullptr;
+        auto it = themeTextureCache.find(path);
+        if (it != themeTextureCache.end()) return it->second;
 
-        // ===== 版本號 =====
-        if (!versionText) {
-            versionText = std::make_unique<sf::Text>(*fontPtr);
+        auto tex = std::make_shared<sf::Texture>();
+        bool loaded = false;
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec)) {
+            loaded = tex->loadFromFile(path);
         }
-        versionText->setFont(*fontPtr);
-        versionText->setString(sf::String::fromUtf8(versionConfig.text.begin(), versionConfig.text.end()));
-        versionText->setCharacterSize(versionConfig.fontSize);
-        versionText->setFillColor(versionConfig.color);
-        {
-            sf::FloatRect vb = versionText->getLocalBounds();
-            float x = (versionConfig.posX < 0.0f) ? (1920.0f - vb.size.x) * 0.5f : versionConfig.posX;
-            versionText->setPosition(sf::Vector2f(x, versionConfig.posY));
+        if (!loaded) {
+            std::vector<std::uint8_t> bytes;
+            if (AssetPack::readFileFromPak(path, bytes, "data.pak") && !bytes.empty()) {
+                loaded = tex->loadFromMemory(bytes.data(), bytes.size());
+            }
         }
+        if (loaded) {
+            themeTextureCache[path] = tex;
+            return tex;
+        }
+        themeTextureCache[path] = nullptr;
+        return nullptr;
+    }
+
+    static void applyTextLayout(sf::Text& text, const MenuTextConfig& cfg) {
+        const sf::FloatRect b = text.getLocalBounds();
+        float x = 0.0f;
+        float y = 0.0f;
+        if (cfg.anchor.empty()) {
+            x = (cfg.posX < 0.0f) ? (1920.0f - b.size.x) * 0.5f : cfg.posX;
+            y = cfg.posY;
+        } else {
+            float ax = 0.0f;
+            float ay = 0.0f;
+            if (cfg.anchor.rfind("top", 0) == 0) ay = 0.0f;
+            else if (cfg.anchor.rfind("middle", 0) == 0) ay = 540.0f;
+            else if (cfg.anchor.rfind("bottom", 0) == 0) ay = 1080.0f;
+
+            if (cfg.anchor.size() >= 6 && cfg.anchor.compare(cfg.anchor.size() - 6, 6, "center") == 0) {
+                ax = 960.0f;
+            } else if (cfg.anchor.size() >= 5 && cfg.anchor.compare(cfg.anchor.size() - 5, 5, "right") == 0) {
+                ax = 1920.0f;
+            } else {
+                ax = 0.0f;
+            }
+
+            x = ax + cfg.offsetX;
+            y = ay + cfg.offsetY;
+            if (cfg.align == "center") x -= b.size.x * 0.5f;
+            else if (cfg.align == "right") x -= b.size.x;
+        }
+        text.setPosition(sf::Vector2f(x, y));
+    }
+
+    void applyTextConfig(sf::Text& text, const MenuTextConfig& cfg) {
+        text.setFont(*fontPtr);
+        text.setString(sf::String::fromUtf8(cfg.text.begin(), cfg.text.end()));
+        text.setCharacterSize(cfg.fontSize);
+        text.setFillColor(cfg.color);
+        text.setOutlineThickness(cfg.outlineThickness);
+        text.setOutlineColor(cfg.outlineColor);
+        applyTextLayout(text, cfg);
+    }
+
+    static void drawStyledText(sf::RenderTarget& target, sf::Text& text, const MenuTextConfig& cfg) {
+        if (cfg.text.empty()) return;
+        if (cfg.shadow) {
+            sf::Text shadow = text;
+            shadow.setFillColor(cfg.shadowColor);
+            shadow.setOutlineThickness(0.0f);
+            shadow.move(sf::Vector2f(cfg.shadowOffsetX, cfg.shadowOffsetY));
+            target.draw(shadow);
+        }
+        target.draw(text);
+    }
+
+    void rebuildWidgets() {
+        if (!hasFont || !fontPtr) return;
+
+        // ===== 標題 / 副標題 / 版本號 =====
+        if (!titleText) titleText = std::make_unique<sf::Text>(*fontPtr);
+        applyTextConfig(*titleText, titleConfig);
+
+        if (!subtitleText) subtitleText = std::make_unique<sf::Text>(*fontPtr);
+        applyTextConfig(*subtitleText, subtitleConfig);
+
+        if (!versionText) versionText = std::make_unique<sf::Text>(*fontPtr);
+        applyTextConfig(*versionText, versionConfig);
 
         // ===== 按鈕 =====
         buttons.clear();
@@ -463,7 +585,105 @@ private:
                 cfg.posY + (cfg.height - tb.size.y) * 0.5f - 6.0f
             ));
 
+            auto setupNine = [&](NineSliceSprite& nine, const NineSliceConfig& nc,
+                                 std::shared_ptr<sf::Texture>& outTex) {
+                if (!nc.enabled || nc.texturePath.empty()) return;
+                auto tex = getThemeTexture(nc.texturePath);
+                if (!tex) return;
+                outTex = tex;
+                nine.setTexture(tex, nc.left, nc.right, nc.top, nc.bottom, nc.texturePath);
+                nine.setOptions(nc.edgeMode, nc.centerMode, nc.pixelSnap, nc.pixelScale);
+                nine.setSize(cfg.width, cfg.height);
+                nine.setPosition(x, cfg.posY);
+            };
+            setupNine(btn.normalNine, cfg.normalImage, btn.normalTexture);
+            setupNine(btn.hoverNine, cfg.hoverImage, btn.hoverTexture);
+
             buttons.push_back(std::move(btn));
+        }
+    }
+
+    static MenuTextConfig toMenuTextConfig(const MenuTextThemeStyle& src) {
+        MenuTextConfig cfg;
+        cfg.text = src.text;
+        cfg.fontSize = src.fontSize;
+        cfg.color = src.color;
+        cfg.outlineColor = src.outlineColor;
+        cfg.outlineThickness = src.outlineThickness;
+        cfg.shadow = src.shadow;
+        cfg.shadowColor = src.shadowColor;
+        cfg.shadowOffsetX = src.shadowOffsetX;
+        cfg.shadowOffsetY = src.shadowOffsetY;
+        cfg.anchor = src.anchor;
+        cfg.offsetX = src.offsetX;
+        cfg.offsetY = src.offsetY;
+        cfg.align = src.align;
+        return cfg;
+    }
+
+    static void appendThemeGroupButtons(std::vector<MenuButtonConfig>& out,
+                                        const MenuButtonGroupStyle& group,
+                                        const std::string& groupName) {
+        const int count = static_cast<int>(group.buttons.size());
+        if (count <= 0) return;
+
+        const bool horizontal = (group.layout == "horizontal");
+        const float totalW = horizontal
+            ? static_cast<float>(count) * group.width + static_cast<float>(count - 1) * group.spacing
+            : group.width;
+        const float totalH = horizontal
+            ? group.height
+            : static_cast<float>(count) * group.height + static_cast<float>(count - 1) * group.spacing;
+
+        float baseX = 0.0f;
+        if (group.anchor.size() >= 6 &&
+            group.anchor.compare(group.anchor.size() - 6, 6, "center") == 0) {
+            baseX = (1920.0f - totalW) * 0.5f;
+        } else if (group.anchor.size() >= 5 &&
+                   group.anchor.compare(group.anchor.size() - 5, 5, "right") == 0) {
+            baseX = 1920.0f - totalW;
+        }
+        float baseY = 0.0f;
+        if (group.anchor.rfind("middle", 0) == 0) baseY = (1080.0f - totalH) * 0.5f;
+        else if (group.anchor.rfind("bottom", 0) == 0) baseY = 1080.0f - totalH;
+        baseX += group.offsetX;
+        baseY += group.offsetY;
+
+        for (int i = 0; i < count; ++i) {
+            const auto& entry = group.buttons[static_cast<std::size_t>(i)];
+            MenuButtonConfig cfg;
+            cfg.action = entry.action;
+            cfg.text = entry.text;
+            cfg.posX = baseX + (horizontal ? static_cast<float>(i) * (group.width + group.spacing) : 0.0f);
+            cfg.posY = baseY + (!horizontal ? static_cast<float>(i) * (group.height + group.spacing) : 0.0f);
+            cfg.width = group.width;
+            cfg.height = group.height;
+            cfg.fontSize = group.fontSize;
+
+            cfg.baseColor = group.normalBgColor;
+            cfg.hoverColor = group.hoverBgColor;
+            cfg.pressedColor = group.pressedBgColor;
+            cfg.outlineColor = group.normalOutlineColor;
+            cfg.hoverOutlineColor = group.hoverOutlineColor;
+            cfg.pressedOutlineColor = group.pressedOutlineColor;
+            cfg.textColor = group.normalTextColor;
+            cfg.hoverTextColor = group.hoverTextColor;
+            cfg.pressedTextColor = group.pressedTextColor;
+
+            if (entry.hasNormalBgColor) cfg.baseColor = entry.normalBgColor;
+            if (entry.hasHoverBgColor) cfg.hoverColor = entry.hoverBgColor;
+            if (entry.hasPressedBgColor) cfg.pressedColor = entry.pressedBgColor;
+            if (entry.hasNormalOutlineColor) cfg.outlineColor = entry.normalOutlineColor;
+            if (entry.hasHoverOutlineColor) cfg.hoverOutlineColor = entry.hoverOutlineColor;
+            if (entry.hasPressedOutlineColor) cfg.pressedOutlineColor = entry.pressedOutlineColor;
+            if (entry.hasNormalTextColor) cfg.textColor = entry.normalTextColor;
+            if (entry.hasHoverTextColor) cfg.hoverTextColor = entry.hoverTextColor;
+            if (entry.hasPressedTextColor) cfg.pressedTextColor = entry.pressedTextColor;
+
+            cfg.group = groupName;
+            cfg.normalImage = group.normalImage;
+            cfg.hoverImage = group.hoverImage;
+            out.push_back(std::move(cfg));
         }
     }
 
@@ -472,6 +692,38 @@ public:
 
     void setSFXCallback(std::function<void(const std::string&)> cb) {
         onSFXCallback = cb;
+    }
+
+    sf::FloatRect getTitleBounds() const {
+        return titleText ? titleText->getGlobalBounds() : sf::FloatRect();
+    }
+    sf::FloatRect getSubtitleBounds() const {
+        return subtitleText ? subtitleText->getGlobalBounds() : sf::FloatRect();
+    }
+    sf::FloatRect getVersionBounds() const {
+        return versionText ? versionText->getGlobalBounds() : sf::FloatRect();
+    }
+    sf::FloatRect getButtonGroupBounds(const std::string& group) const {
+        bool any = false;
+        float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
+        for (const auto& btn : buttons) {
+            if (btn.config.group != group) continue;
+            const sf::FloatRect b = btn.shape.getGlobalBounds();
+            if (!any) {
+                left = b.position.x;
+                top = b.position.y;
+                right = b.position.x + b.size.x;
+                bottom = b.position.y + b.size.y;
+                any = true;
+            } else {
+                left = std::min(left, b.position.x);
+                top = std::min(top, b.position.y);
+                right = std::max(right, b.position.x + b.size.x);
+                bottom = std::max(bottom, b.position.y + b.size.y);
+            }
+        }
+        if (!any) return sf::FloatRect();
+        return sf::FloatRect(sf::Vector2f(left, top), sf::Vector2f(right - left, bottom - top));
     }
 
     // ========================================================================
@@ -526,6 +778,35 @@ public:
             return false;
         }
     }
+
+    // ========================================================================
+    // 套用 ui_theme.json 的 optional mainMenu 區段
+    // ========================================================================
+    void applyMainMenuStyle(const MainMenuStyle& style, bool log = true) {
+        themeStyle = style;
+        hasThemeStyle = style.defined;
+        if (hasThemeStyle) {
+            titleConfig = toMenuTextConfig(style.title);
+            subtitleConfig = toMenuTextConfig(style.subtitle);
+            versionConfig = toMenuTextConfig(style.version);
+            buttonConfigs.clear();
+            appendThemeGroupButtons(buttonConfigs, style.buttonsLarge, "buttonsLarge");
+            appendThemeGroupButtons(buttonConfigs, style.buttonsSmall, "buttonsSmall");
+        } else if (legacyConfigSaved) {
+            titleConfig = legacyTitleConfig;
+            subtitleConfig = legacySubtitleConfig;
+            versionConfig = legacyVersionConfig;
+            buttonConfigs = legacyButtonConfigs;
+        }
+        rebuildWidgets();
+        if (log) {
+            std::cout << "[TitleMenu] Applied mainMenu theme: "
+                      << (hasThemeStyle ? "ui_theme.json" : "title_menu.json defaults")
+                      << std::endl;
+        }
+    }
+
+    bool hasMainMenuTheme() const { return hasThemeStyle; }
 
     // ========================================================================
     // BGM 回呼設定
@@ -640,15 +921,23 @@ public:
         for (auto& btn : buttons) {
             bool wasHovered = btn.isHovered;
             bool nowHovered = btn.shape.getGlobalBounds().contains(mousePosF);
+            const bool nowPressed = nowHovered &&
+                sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
 
-            if (nowHovered) {
-                btn.isHovered = true;
+            btn.isHovered = nowHovered;
+            btn.isPressed = nowPressed;
+            if (nowPressed) {
+                btn.shape.setFillColor(btn.config.pressedColor);
+                btn.shape.setOutlineColor(btn.config.pressedOutlineColor);
+                if (btn.text) btn.text->setFillColor(btn.config.pressedTextColor);
+            } else if (nowHovered) {
                 btn.shape.setFillColor(btn.config.hoverColor);
                 btn.shape.setOutlineColor(btn.config.hoverOutlineColor);
+                if (btn.text) btn.text->setFillColor(btn.config.hoverTextColor);
             } else {
-                btn.isHovered = false;
                 btn.shape.setFillColor(btn.config.baseColor);
                 btn.shape.setOutlineColor(btn.config.outlineColor);
+                if (btn.text) btn.text->setFillColor(btn.config.textColor);
             }
 
             // ⚠️ 只在「新 hover」時播放
@@ -720,13 +1009,20 @@ public:
         }
 
         // Layer 4: 文字
-        if (titleText && !titleConfig.text.empty())       target.draw(*titleText);
-        if (subtitleText && !subtitleConfig.text.empty()) target.draw(*subtitleText);
-        if (versionText && !versionConfig.text.empty())   target.draw(*versionText);
+        if (titleText)    drawStyledText(target, *titleText, titleConfig);
+        if (subtitleText) drawStyledText(target, *subtitleText, subtitleConfig);
+        if (versionText)  drawStyledText(target, *versionText, versionConfig);
 
         // Layer 5: 按鈕
         for (auto& btn : buttons) {
-            target.draw(btn.shape);
+            const bool useHoverNine = btn.isHovered && btn.hoverNine.isInitialized();
+            if (useHoverNine) {
+                btn.hoverNine.draw(target);
+            } else if (btn.normalNine.isInitialized()) {
+                btn.normalNine.draw(target);
+            } else {
+                target.draw(btn.shape);
+            }
             if (btn.text) target.draw(*btn.text);
         }
     }
