@@ -9,6 +9,7 @@ mouth-open PNG layers for testing layered character parts in the engine.
 Usage:
   python devtools/scripts/gen_procedural_face_parts.py BASE.png \
       --parts-json PARTS.json --out-dir DIR [--force] \
+      [--blink-method curve|curve2|squash] [--squash-ratio 0.18] \
       [--mouth-open-ratio 0.5] [--preview-dir DIR]
 
 Outputs (full base canvas size, RGBA, transparent outside the drawn region):
@@ -37,6 +38,11 @@ LASH_LINE_WIDTH = 2.6
 LASH_FLICK_WIDTH = 1.8
 LIP_LINE_WIDTH = 1.6
 DEFAULT_MOUTH_OPEN_RATIO = 0.5
+DEFAULT_SQUASH_RATIO = 0.18
+CURVE2_DROP_RATIO = 0.35
+DARK_RELATIVE_TO_SKIN = 0.68
+FILL_REGION_SAFETY_DILATE_PX = 1
+LASH_THICKNESS_FALLBACK_PX = 4.0
 PREVIEW_ZOOM = 3
 
 Point = Tuple[float, float]
@@ -145,6 +151,62 @@ def blink_geometry(points: Sequence[Point], is_image_left: bool) -> Tuple[List[P
         outer[1] - 0.10 * height,
     )
     return curve, [outer, flick_end]
+
+
+def upper_lid_curve(points: Sequence[Point]) -> List[Point]:
+    """Quadratic curve through the three upper eye landmarks (left to right)."""
+    top = sorted((float(p[0]), float(p[1])) for p in list(points)[:3])
+    if len(top) < 3:
+        return top
+    p0, mid, p2 = top[0], top[1], top[-1]
+    control = (
+        2.0 * mid[0] - 0.5 * (p0[0] + p2[0]),
+        2.0 * mid[1] - 0.5 * (p0[1] + p2[1]),
+    )
+    return quadratic_bezier(p0, control, p2, steps=64)
+
+
+def curve_y_at_x(curve: Sequence[Point], x: float) -> float:
+    ordered = sorted(curve, key=lambda p: p[0])
+    if not ordered:
+        raise ValueError("Cannot evaluate an empty curve")
+    if x <= ordered[0][0]:
+        return float(ordered[0][1])
+    if x >= ordered[-1][0]:
+        return float(ordered[-1][1])
+    for index in range(len(ordered) - 1):
+        x0, y0 = ordered[index]
+        x1, y1 = ordered[index + 1]
+        if x0 <= x <= x1:
+            if abs(x1 - x0) < 1e-6:
+                return (y0 + y1) / 2.0
+            t = (x - x0) / (x1 - x0)
+            return y0 + t * (y1 - y0)
+    return float(ordered[-1][1])
+
+
+def curve2_line_geometry(
+    points: Sequence[Point],
+    is_image_left: bool,
+    drop_ratio: float = CURVE2_DROP_RATIO,
+) -> Tuple[List[Point], List[Point], float]:
+    """Lowered closed-eye curve and outer-corner lash flick for curve2."""
+    if drop_ratio < 0:
+        raise ValueError("drop_ratio must be >= 0")
+    curve = upper_lid_curve(points)
+    xs = [float(p[0]) for p in points]
+    ys = [float(p[1]) for p in points]
+    eye_height = max(1.0, max(ys) - min(ys))
+    eye_width = max(1.0, max(xs) - min(xs))
+    drop_px = eye_height * float(drop_ratio)
+    lowered = [(x, y + drop_px) for x, y in curve]
+    outer = lowered[0] if is_image_left else lowered[-1]
+    direction = -1.0 if is_image_left else 1.0
+    flick_end = (
+        outer[0] + direction * 0.12 * eye_width,
+        outer[1] - 0.10 * eye_height,
+    )
+    return lowered, [outer, flick_end], drop_px
 
 
 def mouth_geometry(
@@ -349,6 +411,487 @@ def _mask_alpha(mask_image) -> Any:
     return mask_image.convert("RGBA").getchannel("A")
 
 
+def _alpha_to_pil(mask_alpha):
+    import numpy as np
+    from PIL import Image
+
+    if hasattr(mask_alpha, "convert"):
+        return mask_alpha.convert("L")
+    array = np.asarray(mask_alpha)
+    if array.ndim == 3:
+        array = array[:, :, 3] if array.shape[2] == 4 else array[:, :, 0]
+    if array.dtype != np.uint8:
+        array = np.clip(array.astype(np.float32), 0, 255).astype(np.uint8)
+    return Image.fromarray(array, mode="L")
+
+
+def _mask_to_bool(mask_alpha):
+    import numpy as np
+
+    if hasattr(mask_alpha, "convert"):
+        return np.asarray(mask_alpha.convert("L")) > 0
+    array = np.asarray(mask_alpha)
+    if array.ndim == 3:
+        array = array[:, :, 3] if array.shape[2] == 4 else array[:, :, 0]
+    return array > 0
+
+
+def _binary_dilate(mask, radius: int = 1):
+    import numpy as np
+
+    radius = int(radius)
+    if radius <= 0:
+        return mask.copy()
+    out = mask.copy()
+    height, width = mask.shape
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx == 0 and dy == 0:
+                continue
+            y_dst0 = max(0, dy)
+            y_dst1 = height + min(0, dy)
+            x_dst0 = max(0, dx)
+            x_dst1 = width + min(0, dx)
+            if y_dst1 <= y_dst0 or x_dst1 <= x_dst0:
+                continue
+            out[y_dst0:y_dst1, x_dst0:x_dst1] |= mask[
+                y_dst0 - dy:y_dst1 - dy, x_dst0 - dx:x_dst1 - dx
+            ]
+    return out
+
+
+def _connected_components(mask):
+    import numpy as np
+
+    height, width = mask.shape
+    labels = np.zeros((height, width), dtype=np.int32)
+    count = 0
+    ys, xs = np.where(mask)
+    for y0, x0 in zip(ys, xs):
+        y0 = int(y0)
+        x0 = int(x0)
+        if labels[y0, x0] or not mask[y0, x0]:
+            continue
+        count += 1
+        labels[y0, x0] = count
+        stack = [(y0, x0)]
+        while stack:
+            y, x = stack.pop()
+            for ny in range(max(0, y - 1), min(height, y + 2)):
+                for nx in range(max(0, x - 1), min(width, x + 2)):
+                    if mask[ny, nx] and not labels[ny, nx]:
+                        labels[ny, nx] = count
+                        stack.append((ny, nx))
+    return labels, count
+
+
+def compute_eye_fill_region(
+    base_image,
+    eye_points: Sequence[Point],
+    mask_alpha,
+    dark_relative_ratio: float = DARK_RELATIVE_TO_SKIN,
+):
+    """Measure the whole eye fill: eye hull plus connected dark lash/outline pixels."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    array = np.asarray(base_image.convert("RGBA"))
+    height, width = array.shape[:2]
+    mask_bool = _mask_to_bool(mask_alpha)
+    if mask_bool.shape != (height, width):
+        raise ValueError("Eye mask size does not match base image")
+    skin_color = sample_skin_color(base_image, eye_points)
+    skin_luma = sum(skin_color) / 3.0
+    luma = array[:, :, :3].astype(np.float32).mean(axis=2)
+    dark = (luma < skin_luma * float(dark_relative_ratio)) & mask_bool
+
+    hull = convex_hull(eye_points)
+    if len(hull) < 3:
+        raise ValueError("Eye landmark group is degenerate")
+    hull_image = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(hull_image).polygon(
+        [(float(x), float(y)) for x, y in hull], fill=255
+    )
+    hull_bool = np.asarray(hull_image) > 0
+    labels, count = _connected_components(dark)
+    hull_near = _binary_dilate(hull_bool, 2)
+    kept_dark = np.zeros_like(dark)
+    for label in range(1, count + 1):
+        component = labels == label
+        if np.any(component & hull_near):
+            kept_dark |= component
+
+    fill = hull_bool | kept_dark
+    if FILL_REGION_SAFETY_DILATE_PX > 0:
+        fill = _binary_dilate(fill, FILL_REGION_SAFETY_DILATE_PX)
+    return fill & mask_bool
+
+
+def measure_lash_band_thickness(
+    base_image,
+    eye_points: Sequence[Point],
+    mask_alpha,
+    fill_region=None,
+    dark_relative_ratio: float = DARK_RELATIVE_TO_SKIN,
+) -> float:
+    """Median upper-lash thickness across the eye width, above the lid curve."""
+    import numpy as np
+
+    if fill_region is None:
+        fill_region = compute_eye_fill_region(
+            base_image, eye_points, mask_alpha, dark_relative_ratio
+        )
+    array = np.asarray(base_image.convert("RGBA"))
+    mask_bool = _mask_to_bool(mask_alpha)
+    luma = array[:, :, :3].astype(np.float32).mean(axis=2)
+    skin_color = sample_skin_color(base_image, eye_points)
+    skin_luma = sum(skin_color) / 3.0
+    dark = (luma < skin_luma * float(dark_relative_ratio)) & mask_bool & fill_region
+
+    xs = np.where(fill_region.any(axis=0))[0]
+    if len(xs) == 0:
+        return LASH_THICKNESS_FALLBACK_PX
+    min_x, max_x = int(xs.min()), int(xs.max())
+    width = max_x - min_x
+    inset = max(2, int(round(0.10 * width)))
+    start = min_x + inset
+    end = max_x - inset
+    if end < start:
+        start, end = min_x, max_x
+    curve = upper_lid_curve(eye_points)
+    samples: List[int] = []
+    for x in range(start, end + 1):
+        ys = np.where(fill_region[:, x])[0]
+        if len(ys) == 0:
+            continue
+        top = int(ys.min())
+        bottom = int(math.floor(curve_y_at_x(curve, float(x)))) + 1
+        if bottom < top:
+            continue
+        thickness = int(dark[top:bottom + 1, x].sum())
+        if thickness > 0:
+            samples.append(thickness)
+    if not samples:
+        return LASH_THICKNESS_FALLBACK_PX
+    return float(np.median(samples))
+
+
+def curve2_parameters(
+    base_image,
+    left_eye_points: Sequence[Point],
+    right_eye_points: Sequence[Point],
+    left_mask_alpha,
+    right_mask_alpha,
+    drop_ratio: float = CURVE2_DROP_RATIO,
+) -> Dict[str, Any]:
+    import numpy as np
+
+    left_fill = compute_eye_fill_region(base_image, left_eye_points, left_mask_alpha)
+    right_fill = compute_eye_fill_region(base_image, right_eye_points, right_mask_alpha)
+    left_thickness = measure_lash_band_thickness(
+        base_image, left_eye_points, left_mask_alpha, left_fill
+    )
+    right_thickness = measure_lash_band_thickness(
+        base_image, right_eye_points, right_mask_alpha, right_fill
+    )
+    shared_thickness = max(
+        1.5, float(np.median([left_thickness, right_thickness]))
+    )
+    return {
+        "drop_ratio": float(drop_ratio),
+        "thickness_px": shared_thickness,
+        "eye_thickness_px": {
+            "eye_left": left_thickness,
+            "eye_right": right_thickness,
+        },
+        "per_eye_thickness_px": {
+            "eye_left": shared_thickness,
+            "eye_right": shared_thickness,
+        },
+        "per_eye_drop_ratio": {
+            "eye_left": float(drop_ratio),
+            "eye_right": float(drop_ratio),
+        },
+        "fill_regions": {
+            "eye_left": left_fill,
+            "eye_right": right_fill,
+        },
+    }
+
+
+def lash_like_mask(rgb, lash_color: Sequence[int]):
+    """Keep dark low-saturation lash/outline pixels relative to lash color."""
+    import numpy as np
+
+    array = np.asarray(rgb).astype(np.float32)
+    if array.ndim == 1:
+        array = array.reshape(1, 1, 3)
+    r = array[..., 0]
+    g = array[..., 1]
+    b = array[..., 2]
+    luma = (r + g + b) / 3.0
+    max_channel = np.maximum(np.maximum(r, g), b)
+    min_channel = np.minimum(np.minimum(r, g), b)
+    saturation = (max_channel - min_channel) / np.maximum(max_channel, 1.0)
+    lash = [float(max(0, min(255, int(v)))) for v in lash_color[:3]]
+    lash_luma = sum(lash) / 3.0
+    lash_max = max(lash)
+    lash_sat = (lash_max - min(lash)) / max(1.0, lash_max)
+    dark_limit = max(75.0, lash_luma * 1.55 + 5.0)
+    value_limit = min(255.0, lash_max * 1.65 + 8.0)
+    sat_limit = min(1.0, lash_sat + 0.04)
+    dark = (luma <= dark_limit) & (max_channel <= value_limit)
+    low_saturation = saturation <= sat_limit
+    very_dark = luma <= max(18.0, lash_luma * 0.65)
+    return (dark & low_saturation) | very_dark
+
+
+def _bilinear_rgb(rgb_array, xs, ys):
+    import numpy as np
+
+    height, width = rgb_array.shape[:2]
+    x0 = np.floor(xs).astype(np.int32)
+    y0 = np.floor(ys).astype(np.int32)
+    x0c = np.clip(x0, 0, width - 1)
+    y0c = np.clip(y0, 0, height - 1)
+    x1c = np.clip(x0 + 1, 0, width - 1)
+    y1c = np.clip(y0 + 1, 0, height - 1)
+    wx = (xs - x0)[..., None]
+    wy = (ys - y0)[..., None]
+    c00 = rgb_array[y0c, x0c].astype(np.float32)
+    c10 = rgb_array[y0c, x1c].astype(np.float32)
+    c01 = rgb_array[y1c, x0c].astype(np.float32)
+    c11 = rgb_array[y1c, x1c].astype(np.float32)
+    out = (
+        c00 * (1.0 - wx) * (1.0 - wy)
+        + c10 * wx * (1.0 - wy)
+        + c01 * (1.0 - wx) * wy
+        + c11 * wx * wy
+    )
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
+
+
+def _build_skin_fill_layer(
+    base_image,
+    fill_region,
+    mask_alpha,
+    skin_color: Sequence[int],
+):
+    import numpy as np
+    from PIL import Image, ImageChops, ImageFilter
+
+    fill_alpha = Image.fromarray((fill_region.astype(np.uint8) * 255), mode="L")
+    fill_alpha = fill_alpha.filter(ImageFilter.GaussianBlur(radius=FILL_FEATHER_RADIUS))
+    fill_alpha = ImageChops.multiply(fill_alpha, _alpha_to_pil(mask_alpha))
+    fill_layer = Image.new(
+        "RGBA", base_image.size, tuple(int(v) for v in skin_color[:3]) + (0,)
+    )
+    fill_layer.putalpha(fill_alpha)
+    return fill_layer
+
+
+def _draw_eye_lines_layer(
+    base_image,
+    mask_alpha,
+    lines: Sequence[Sequence[Point]],
+    lash_color: Sequence[int],
+    main_width_px: float,
+    flick_width_px: float,
+    supersample: int = SUPERSAMPLE,
+):
+    import numpy as np
+    from PIL import Image, ImageChops, ImageDraw
+
+    alpha_pil = _alpha_to_pil(mask_alpha)
+    mask_bool = _mask_to_bool(alpha_pil)
+    ys, xs = np.where(mask_bool)
+    if len(xs) == 0:
+        raise ValueError("Eye mask is empty")
+    width, height = base_image.size
+    x0 = max(0, int(xs.min()) - 1)
+    x1 = min(width, int(xs.max()) + 2)
+    y0 = max(0, int(ys.min()) - 1)
+    y1 = min(height, int(ys.max()) + 2)
+    box_w, box_h = x1 - x0, y1 - y0
+    scale = int(supersample)
+    hi = Image.new("RGBA", (box_w * scale, box_h * scale), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(hi)
+    color = tuple(int(v) for v in lash_color[:3]) + (255,)
+
+    def scaled(points):
+        return [((float(x) - x0) * scale, (float(y) - y0) * scale) for x, y in points]
+
+    if lines:
+        draw.line(
+            scaled(lines[0]),
+            fill=color,
+            width=max(2, int(round(main_width_px * scale))),
+            joint="curve",
+        )
+    if len(lines) > 1:
+        draw.line(
+            scaled(lines[1]),
+            fill=color,
+            width=max(2, int(round(flick_width_px * scale))),
+            joint="curve",
+        )
+    local = hi.resize((box_w, box_h), Image.Resampling.LANCZOS)
+    full_array = np.zeros((height, width, 4), dtype=np.uint8)
+    full_array[y0:y1, x0:x1] = np.asarray(local)
+    layer = Image.fromarray(full_array, mode="RGBA")
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), alpha_pil))
+    return layer
+
+
+def render_single_eye_part_curve2(
+    base_image,
+    eye_points: Sequence[Point],
+    is_image_left: bool,
+    mask_alpha,
+    fill_region,
+    line_thickness_px: float,
+    drop_ratio: float = CURVE2_DROP_RATIO,
+    supersample: int = SUPERSAMPLE,
+):
+    from PIL import Image, ImageChops
+
+    skin_color = sample_skin_color(base_image, eye_points)
+    fill_layer = _build_skin_fill_layer(
+        base_image, fill_region, mask_alpha, skin_color
+    )
+    curve, flick, _ = curve2_line_geometry(eye_points, is_image_left, drop_ratio)
+    lash_color = sample_lash_color(base_image, eye_points)
+    flick_width = max(1.5, float(line_thickness_px) * 0.55)
+    line_layer = _draw_eye_lines_layer(
+        base_image,
+        mask_alpha,
+        [curve, flick],
+        lash_color,
+        float(line_thickness_px),
+        flick_width,
+        supersample,
+    )
+    part = Image.alpha_composite(fill_layer, line_layer)
+    part.putalpha(
+        ImageChops.multiply(part.getchannel("A"), _alpha_to_pil(mask_alpha))
+    )
+    return part
+
+
+def _render_squashed_lash_layer(
+    base_image,
+    fill_region,
+    mask_alpha,
+    squash_ratio: float,
+    lash_color: Sequence[int],
+    supersample: int = SUPERSAMPLE,
+):
+    import numpy as np
+    from PIL import Image, ImageChops
+
+    if not (0.0 < float(squash_ratio) <= 1.0):
+        raise ValueError("--squash-ratio must be > 0 and <= 1")
+    base_rgb = np.asarray(base_image.convert("RGB"))
+    height, width = base_rgb.shape[:2]
+    alpha_pil = _alpha_to_pil(mask_alpha)
+    ys, xs = np.where(fill_region)
+    if len(xs) == 0:
+        raise ValueError("Eye fill region is empty")
+
+    x0 = max(0, int(xs.min()) - 1)
+    x1 = min(width, int(xs.max()) + 2)
+    y0 = max(0, int(ys.min()) - 1)
+    y1 = min(height, int(ys.max()) + 2)
+    valid_x: List[float] = []
+    top_values: List[float] = []
+    bottom_values: List[float] = []
+    for x in range(x0, x1):
+        column = np.where(fill_region[:, x])[0]
+        if len(column):
+            valid_x.append(float(x))
+            top_values.append(float(column.min()))
+            bottom_values.append(float(column.max()))
+    if not valid_x:
+        raise ValueError("Eye fill region has no columns")
+    valid_x_array = np.asarray(valid_x, dtype=np.float32)
+    top_array = np.asarray(top_values, dtype=np.float32)
+    bottom_array = np.asarray(bottom_values, dtype=np.float32)
+
+    scale = int(supersample)
+    box_w, box_h = x1 - x0, y1 - y0
+    hi_w, hi_h = box_w * scale, box_h * scale
+    hx = np.arange(hi_w, dtype=np.float32)
+    hy = np.arange(hi_h, dtype=np.float32)
+    fx = x0 + (hx + 0.5) / scale - 0.5
+    fy = y0 + (hy + 0.5) / scale - 0.5
+    top_fx = np.interp(fx, valid_x_array, top_array).astype(np.float32)
+    bottom_fx = np.interp(fx, valid_x_array, bottom_array).astype(np.float32)
+    dest_top = top_fx[None, :]
+    dest_bottom = (
+        top_fx + (bottom_fx - top_fx) * float(squash_ratio)
+    )[None, :]
+    fy_grid = fy[:, None]
+    active = (fy_grid >= dest_top) & (fy_grid <= dest_bottom + 1e-4)
+    sy = dest_top + (fy_grid - dest_top) / float(squash_ratio)
+    sx = np.broadcast_to(fx[None, :], sy.shape)
+    sxi = np.rint(sx).astype(np.int32)
+    syi = np.rint(sy).astype(np.int32)
+    valid = (
+        active
+        & (sy >= 0)
+        & (sy <= height - 1)
+        & (sxi >= 0)
+        & (sxi < width)
+        & (syi >= 0)
+        & (syi < height)
+    )
+    sxi_clipped = np.clip(sxi, 0, width - 1)
+    syi_clipped = np.clip(syi, 0, height - 1)
+    valid &= fill_region[syi_clipped, sxi_clipped]
+    rgb = _bilinear_rgb(
+        base_rgb,
+        np.where(valid, sx, 0.0),
+        np.where(valid, sy, 0.0),
+    )
+    keep = valid & lash_like_mask(rgb, lash_color)
+
+    hi_array = np.zeros((hi_h, hi_w, 4), dtype=np.uint8)
+    hi_array[..., :3] = np.where(keep[..., None], rgb, 0)
+    hi_array[..., 3] = np.where(keep, 255, 0)
+    layer_hi = Image.fromarray(hi_array, mode="RGBA")
+    local = layer_hi.resize((box_w, box_h), Image.Resampling.LANCZOS)
+    full_array = np.zeros((height, width, 4), dtype=np.uint8)
+    full_array[y0:y1, x0:x1] = np.asarray(local)
+    layer = Image.fromarray(full_array, mode="RGBA")
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), alpha_pil))
+    return layer
+
+
+def render_single_eye_part_squash(
+    base_image,
+    eye_points: Sequence[Point],
+    mask_alpha,
+    fill_region,
+    squash_ratio: float,
+    lash_color: Sequence[int],
+    supersample: int = SUPERSAMPLE,
+):
+    from PIL import Image, ImageChops
+
+    skin_color = sample_skin_color(base_image, eye_points)
+    fill_layer = _build_skin_fill_layer(
+        base_image, fill_region, mask_alpha, skin_color
+    )
+    lash_layer = _render_squashed_lash_layer(
+        base_image, fill_region, mask_alpha, squash_ratio, lash_color, supersample
+    )
+    part = Image.alpha_composite(fill_layer, lash_layer)
+    part.putalpha(
+        ImageChops.multiply(part.getchannel("A"), _alpha_to_pil(mask_alpha))
+    )
+    return part
+
+
 def render_single_eye_part(
     base_image,
     eye_points: Sequence[Point],
@@ -408,17 +951,82 @@ def render_blink_part(
     right_eye_points: Sequence[Point],
     left_mask_alpha,
     right_mask_alpha,
+    blink_method: str = "curve",
+    squash_ratio: float = DEFAULT_SQUASH_RATIO,
     supersample: int = SUPERSAMPLE,
 ):
     from PIL import Image
 
     layer = Image.new("RGBA", base_image.size, (0, 0, 0, 0))
-    left_part = render_single_eye_part(
-        base_image, left_eye_points, True, left_mask_alpha, supersample
-    )
-    right_part = render_single_eye_part(
-        base_image, right_eye_points, False, right_mask_alpha, supersample
-    )
+    if blink_method == "curve":
+        left_part = render_single_eye_part(
+            base_image, left_eye_points, True, left_mask_alpha, supersample
+        )
+        right_part = render_single_eye_part(
+            base_image, right_eye_points, False, right_mask_alpha, supersample
+        )
+    elif blink_method == "curve2":
+        params = curve2_parameters(
+            base_image,
+            left_eye_points,
+            right_eye_points,
+            left_mask_alpha,
+            right_mask_alpha,
+        )
+        left_part = render_single_eye_part_curve2(
+            base_image,
+            left_eye_points,
+            True,
+            left_mask_alpha,
+            params["fill_regions"]["eye_left"],
+            params["thickness_px"],
+            params["drop_ratio"],
+            supersample,
+        )
+        right_part = render_single_eye_part_curve2(
+            base_image,
+            right_eye_points,
+            False,
+            right_mask_alpha,
+            params["fill_regions"]["eye_right"],
+            params["thickness_px"],
+            params["drop_ratio"],
+            supersample,
+        )
+    elif blink_method == "squash":
+        if not (0.0 < float(squash_ratio) <= 1.0):
+            raise ValueError("--squash-ratio must be > 0 and <= 1")
+        left_fill = compute_eye_fill_region(
+            base_image, left_eye_points, left_mask_alpha
+        )
+        right_fill = compute_eye_fill_region(
+            base_image, right_eye_points, right_mask_alpha
+        )
+        left_lash = sample_lash_color(base_image, left_eye_points)
+        right_lash = sample_lash_color(base_image, right_eye_points)
+        shared_lash = tuple(
+            int(round((left_lash[i] + right_lash[i]) / 2.0)) for i in range(3)
+        )
+        left_part = render_single_eye_part_squash(
+            base_image,
+            left_eye_points,
+            left_mask_alpha,
+            left_fill,
+            squash_ratio,
+            shared_lash,
+            supersample,
+        )
+        right_part = render_single_eye_part_squash(
+            base_image,
+            right_eye_points,
+            right_mask_alpha,
+            right_fill,
+            squash_ratio,
+            shared_lash,
+            supersample,
+        )
+    else:
+        raise ValueError(f"Unsupported blink method: {blink_method}")
     layer = Image.alpha_composite(layer, left_part)
     layer = Image.alpha_composite(layer, right_part)
     return layer
@@ -648,6 +1256,8 @@ def run(args: argparse.Namespace) -> int:
         raise ToolError(f"Base image not found: {base_path}")
     if args.mouth_open_ratio <= 0:
         raise ToolError("--mouth-open-ratio must be > 0")
+    if not (0.0 < float(args.squash_ratio) <= 1.0):
+        raise ToolError("--squash-ratio must be > 0 and <= 1")
 
     context = load_parts_context(parts_json_path)
     blink_path, mouth_path = target_output_paths(out_dir, base_path)
@@ -671,6 +1281,8 @@ def run(args: argparse.Namespace) -> int:
         landmarks[17:23],
         left_mask_alpha,
         right_mask_alpha,
+        blink_method=args.blink_method,
+        squash_ratio=float(args.squash_ratio),
     )
     mouth_part = render_mouth_open_part(
         base_image,
@@ -715,6 +1327,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--force",
         action="store_true",
         help="Allow overwriting existing output part PNGs",
+    )
+    parser.add_argument(
+        "--blink-method",
+        choices=("curve", "curve2", "squash"),
+        default="curve",
+        help=(
+            "Blink rendering method: curve is the previous default; curve2 "
+            "and squash are candidates under comparison (default: curve)"
+        ),
+    )
+    parser.add_argument(
+        "--squash-ratio",
+        type=float,
+        default=DEFAULT_SQUASH_RATIO,
+        help=(
+            "Vertical squash ratio toward the upper-lash line for squash "
+            f"blink method (default: {DEFAULT_SQUASH_RATIO})"
+        ),
     )
     parser.add_argument(
         "--mouth-open-ratio",
