@@ -23,7 +23,7 @@
         "dialogueFontSize": 32,
         "backgroundImage": {
             "enabled": false,
-            "texturePath": "assets/ui/dialogue_box.png",
+            "texturePath": "assets/ui/ui_dialogue_box.png",
             "left": 70,
             "right": 70,
             "top": 70,
@@ -31,7 +31,7 @@
         },
         "nameBoxImage": {
             "enabled": false,
-            "texturePath": "assets/ui/name_box.png",
+            "texturePath": "assets/ui/ui_name_box.png",
             "left": 20,
             "right": 20,
             "top": 20,
@@ -81,7 +81,7 @@
         "textColor": [255, 255, 255, 255],
         "normalImage": {
             "enabled": true,
-            "texturePath": "assets/ui/choice_normal.png",
+            "texturePath": "assets/ui/ui_choice_normal.png",
             "left": 40,
             "right": 40,
             "top": 15,
@@ -89,9 +89,9 @@
         },
         "hoverImage": {
             "enabled": true,
-            "texturePath": "assets/ui/choice_hover.png",
-            "left": 50,
-            "right": 50,
+            "texturePath": "assets/ui/ui_choice_hover.png",
+            "left": 40,
+            "right": 40,
             "top": 15,
             "bottom": 15
         }
