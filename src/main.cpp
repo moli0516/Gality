@@ -478,6 +478,7 @@ struct GalityApp {
         // 15. TitleMenu 配置與動作
         // ====================================================================
         titleMenu.loadConfig("assets/config/title_menu.json");
+        titleMenu.applyMainMenuStyle(uiTheme.mainMenuStyle);
 
         titleMenu.registerAction("start", [this]() {
             titleMenu.onGameStart();
@@ -837,6 +838,7 @@ struct GalityApp {
         dialogueBox.setFont(uiTheme.dialogueStyle.dialogueFont);
         choiceUI.applyTheme(uiTheme.choiceStyle);
         notificationUI.setStyle(uiTheme.notificationStyle);
+        titleMenu.applyMainMenuStyle(uiTheme.mainMenuStyle);
         layerRenderer.setDialogueBoxReservedHeight(uiTheme.dialogueStyle.height);
         layerRenderer.setScaleFactors(
             uiTheme.characterScaling.single,

@@ -114,7 +114,7 @@ private:
 
     static bool isNonNegativeKey(const std::string& key) {
         static const char* keys[] = {
-            "padding", "marginX", "marginY",
+            "padding", "marginX", "marginY", "spacing",
             "left", "right", "top", "bottom", "outlineThickness"
         };
         for (const char* k : keys) {
@@ -306,6 +306,8 @@ private:
                 validateValue(value[i], key, childPath, errors);
             }
             if (key == "buttons") {
+                const bool isDialogueButtons = pathStr.rfind("dialogueButtons", 0) == 0;
+                const bool isMainMenuButtons = pathStr.rfind("mainMenu.", 0) == 0;
                 for (std::size_t i = 0; i < value.size(); ++i) {
                     const auto& btn = value[i];
                     const std::string bp = pathStr + "[" + std::to_string(i) + "]";
@@ -313,14 +315,24 @@ private:
                         errors.push_back({bp, "button entry must be an object"});
                         continue;
                     }
-                    if (!btn.contains("id") || !btn["id"].is_string() || btn["id"].get<std::string>().empty()) {
-                        errors.push_back({bp + ".id", "button id must be a non-empty string"});
+                    if (isDialogueButtons) {
+                        if (!btn.contains("id") || !btn["id"].is_string() || btn["id"].get<std::string>().empty()) {
+                            errors.push_back({bp + ".id", "button id must be a non-empty string"});
+                        }
+                        if (btn.contains("enabled") && !btn["enabled"].is_boolean()) {
+                            errors.push_back({bp + ".enabled", "button enabled must be a boolean"});
+                        }
+                    }
+                    if (isMainMenuButtons) {
+                        if (!btn.contains("action") || !btn["action"].is_string() ||
+                            btn["action"].get<std::string>().empty()) {
+                            errors.push_back({bp + ".action", "button action must be a non-empty string"});
+                        }
+                    } else if (btn.contains("action") && !btn["action"].is_string()) {
+                        errors.push_back({bp + ".action", "button action must be a string"});
                     }
                     if (!btn.contains("text") || !btn["text"].is_string()) {
                         errors.push_back({bp + ".text", "button text must be a string"});
-                    }
-                    if (btn.contains("enabled") && !btn["enabled"].is_boolean()) {
-                        errors.push_back({bp + ".enabled", "button enabled must be a boolean"});
                     }
                 }
             }
@@ -581,7 +593,7 @@ public:
             return errors;
         }
         for (const char* section : {"fonts", "dialogueBox", "characterScaling",
-                                    "dialogueButtons", "choiceUI", "notification"}) {
+                                    "dialogueButtons", "choiceUI", "notification", "mainMenu"}) {
             if (root.contains(section) && !root[section].is_object()) {
                 errors.push_back({section, "section must be a JSON object"});
             }
@@ -681,6 +693,103 @@ public:
                         errors.push_back({"dialogueBox.nameBox.text.shadowOffset",
                                           "must be an object with x and y"});
                     }
+                }
+            }
+        }
+        if (root.contains("mainMenu") && root["mainMenu"].is_object()) {
+            const auto& mm = root["mainMenu"];
+            const std::vector<std::string> textAnchors = {
+                "top-left", "top-center", "top-right",
+                "middle-left", "middle-center", "middle-right",
+                "bottom-left", "bottom-center", "bottom-right"
+            };
+            const std::vector<std::string> groupAnchors = textAnchors;
+            auto anchorOk = [](const std::string& a, const std::vector<std::string>& list) {
+                return std::find(list.begin(), list.end(), a) != list.end();
+            };
+            for (const char* textKey : {"title", "subtitle", "version"}) {
+                if (!mm.contains(textKey)) continue;
+                const auto& t = mm[textKey];
+                const std::string base = std::string("mainMenu.") + textKey;
+                if (!t.is_object()) {
+                    errors.push_back({base, "must be an object"});
+                    continue;
+                }
+                if (t.contains("text") && !t["text"].is_string()) {
+                    errors.push_back({base + ".text", "must be a string"});
+                }
+                if (t.contains("outlineThickness")) {
+                    const auto& v = t["outlineThickness"];
+                    if (!v.is_number() || v.get<double>() < 0.0) {
+                        errors.push_back({base + ".outlineThickness",
+                                          "must be a number greater than or equal to 0"});
+                    }
+                }
+                if (t.contains("shadow") && !t["shadow"].is_boolean() &&
+                    !t["shadow"].is_object()) {
+                    errors.push_back({base + ".shadow", "must be a boolean"});
+                }
+                if (t.contains("shadowOffset")) {
+                    const auto& so = t["shadowOffset"];
+                    if (!so.is_object()) {
+                        errors.push_back({base + ".shadowOffset",
+                                          "must be an object with x and y"});
+                    } else {
+                        for (const char* axis : {"x", "y"}) {
+                            if (so.contains(axis) && !so[axis].is_number()) {
+                                errors.push_back({base + ".shadowOffset." + axis,
+                                                  "must be a number"});
+                            }
+                        }
+                    }
+                }
+                if (t.contains("anchor")) {
+                    if (!t["anchor"].is_string() ||
+                        !anchorOk(t["anchor"].get<std::string>(), textAnchors)) {
+                        errors.push_back({base + ".anchor", "invalid anchor"});
+                    }
+                }
+                if (t.contains("align")) {
+                    if (!t["align"].is_string()) {
+                        errors.push_back({base + ".align",
+                                          "align must be \"left\", \"center\" or \"right\""});
+                    } else {
+                        const std::string a = t["align"].get<std::string>();
+                        if (a != "left" && a != "center" && a != "right") {
+                            errors.push_back({base + ".align",
+                                              "align must be \"left\", \"center\" or \"right\""});
+                        }
+                    }
+                }
+            }
+            for (const char* groupKey : {"buttonsLarge", "buttonsSmall"}) {
+                if (!mm.contains(groupKey)) continue;
+                const auto& g = mm[groupKey];
+                const std::string base = std::string("mainMenu.") + groupKey;
+                if (!g.is_object()) {
+                    errors.push_back({base, "must be an object"});
+                    continue;
+                }
+                if (g.contains("layout")) {
+                    if (!g["layout"].is_string()) {
+                        errors.push_back({base + ".layout",
+                                          "must be \"vertical\" or \"horizontal\""});
+                    } else {
+                        const std::string l = g["layout"].get<std::string>();
+                        if (l != "vertical" && l != "horizontal") {
+                            errors.push_back({base + ".layout",
+                                              "must be \"vertical\" or \"horizontal\""});
+                        }
+                    }
+                }
+                if (g.contains("anchor")) {
+                    if (!g["anchor"].is_string() ||
+                        !anchorOk(g["anchor"].get<std::string>(), groupAnchors)) {
+                        errors.push_back({base + ".anchor", "invalid anchor"});
+                    }
+                }
+                if (g.contains("buttons") && !g["buttons"].is_array()) {
+                    errors.push_back({base + ".buttons", "must be an array"});
                 }
             }
         }

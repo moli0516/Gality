@@ -243,6 +243,144 @@ struct NotificationStyle {
 };
 
 // ============================================================================
+// 主選單主題設定（optional mainMenu 區段）
+// ============================================================================
+struct MenuTextThemeStyle {
+    std::string text;
+    unsigned int fontSize = 32;
+    sf::Color color{255, 255, 255, 255};
+    sf::Color outlineColor{0, 0, 0, 255};
+    float outlineThickness = 0.0f;
+    bool shadow = false;
+    sf::Color shadowColor{0, 0, 0, 160};
+    float shadowOffsetX = 2.0f;
+    float shadowOffsetY = 2.0f;
+    std::string anchor = "top-left";
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    std::string align = "left";
+};
+
+struct MenuButtonThemeEntry {
+    std::string action;
+    std::string text;
+
+    bool hasNormalBgColor = false;
+    bool hasHoverBgColor = false;
+    bool hasPressedBgColor = false;
+    bool hasNormalOutlineColor = false;
+    bool hasHoverOutlineColor = false;
+    bool hasPressedOutlineColor = false;
+    bool hasNormalTextColor = false;
+    bool hasHoverTextColor = false;
+    bool hasPressedTextColor = false;
+
+    sf::Color normalBgColor{20, 20, 40, 200};
+    sf::Color hoverBgColor{60, 60, 120, 240};
+    sf::Color pressedBgColor{35, 35, 75, 240};
+    sf::Color normalOutlineColor{100, 100, 200, 255};
+    sf::Color hoverOutlineColor{255, 215, 0, 255};
+    sf::Color pressedOutlineColor{255, 215, 0, 255};
+    sf::Color normalTextColor{255, 255, 255, 255};
+    sf::Color hoverTextColor{255, 255, 255, 255};
+    sf::Color pressedTextColor{255, 255, 255, 255};
+};
+
+struct MenuButtonGroupStyle {
+    float width = 400.0f;
+    float height = 65.0f;
+    float spacing = 20.0f;
+    std::string layout = "vertical"; // "vertical" | "horizontal"
+    std::string anchor = "top-center";
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    unsigned int fontSize = 28;
+
+    sf::Color normalBgColor{20, 20, 40, 200};
+    sf::Color hoverBgColor{60, 60, 120, 240};
+    sf::Color pressedBgColor{35, 35, 75, 240};
+    sf::Color normalOutlineColor{100, 100, 200, 255};
+    sf::Color hoverOutlineColor{255, 215, 0, 255};
+    sf::Color pressedOutlineColor{255, 215, 0, 255};
+    sf::Color normalTextColor{255, 255, 255, 255};
+    sf::Color hoverTextColor{255, 255, 255, 255};
+    sf::Color pressedTextColor{255, 255, 255, 255};
+
+    NineSliceConfig normalImage;
+    NineSliceConfig hoverImage;
+    std::vector<MenuButtonThemeEntry> buttons;
+};
+
+struct MainMenuStyle {
+    bool defined = false;
+    MenuTextThemeStyle title;
+    MenuTextThemeStyle subtitle;
+    MenuTextThemeStyle version;
+    MenuButtonGroupStyle buttonsLarge;
+    MenuButtonGroupStyle buttonsSmall;
+
+    MainMenuStyle() {
+        title.text = "GALITY ENGINE DEMO";
+        title.fontSize = 120;
+        title.color = sf::Color(255, 105, 180, 255);
+        title.anchor = "top-center";
+        title.offsetX = 0.0f;
+        title.offsetY = 90.0f;
+        title.align = "center";
+
+        subtitle.text = "A narrative engine built by engineers";
+        subtitle.fontSize = 20;
+        subtitle.color = sf::Color(180, 190, 210, 255);
+        subtitle.anchor = "top-center";
+        subtitle.offsetX = 0.0f;
+        subtitle.offsetY = 320.0f;
+        subtitle.align = "center";
+
+        version.text = "v0.1.0";
+        version.fontSize = 16;
+        version.color = sf::Color(120, 130, 150, 255);
+        version.anchor = "top-left";
+        version.offsetX = 1850.0f;
+        version.offsetY = 1040.0f;
+        version.align = "left";
+
+        buttonsLarge.width = 400.0f;
+        buttonsLarge.height = 65.0f;
+        buttonsLarge.spacing = 20.0f;
+        buttonsLarge.layout = "vertical";
+        buttonsLarge.anchor = "top-center";
+        buttonsLarge.offsetX = 0.0f;
+        buttonsLarge.offsetY = 420.0f;
+        buttonsLarge.fontSize = 28;
+        buttonsLarge.buttons = {
+            {"start", "START GAME"},
+            {"load", "LOAD GAME"},
+            {"gallery", "GALLERY"}
+        };
+
+        buttonsSmall.width = 190.0f;
+        buttonsSmall.height = 65.0f;
+        buttonsSmall.spacing = 20.0f;
+        buttonsSmall.layout = "horizontal";
+        buttonsSmall.anchor = "top-left";
+        buttonsSmall.offsetX = 755.0f;
+        buttonsSmall.offsetY = 675.0f;
+        buttonsSmall.fontSize = 22;
+        MenuButtonThemeEntry settings;
+        settings.action = "settings";
+        settings.text = "SETTINGS";
+        MenuButtonThemeEntry exitBtn;
+        exitBtn.action = "exit";
+        exitBtn.text = "EXIT";
+        exitBtn.hasHoverBgColor = true;
+        exitBtn.hoverBgColor = sf::Color(140, 50, 50, 240);
+        exitBtn.hasHoverOutlineColor = true;
+        exitBtn.hoverOutlineColor = sf::Color(255, 100, 100, 255);
+        buttonsSmall.buttons = {settings, exitBtn};
+    }
+};
+
+// ============================================================================
 // UITheme
 // ============================================================================
 class UITheme {
@@ -328,6 +466,132 @@ private:
         return cfg;
     }
 
+    static MenuTextThemeStyle parseMenuTextStyle(const json& j, const MenuTextThemeStyle& def) {
+        MenuTextThemeStyle cfg = def;
+        if (!j.is_object()) return cfg;
+        cfg.text = j.value("text", def.text);
+        cfg.fontSize = j.value("fontSize", def.fontSize);
+        if (j.contains("color")) cfg.color = parseColor(j["color"]);
+        if (j.contains("outlineColor")) cfg.outlineColor = parseColor(j["outlineColor"]);
+        cfg.outlineThickness = j.value("outlineThickness", def.outlineThickness);
+        if (j.contains("shadow")) {
+            if (j["shadow"].is_boolean()) cfg.shadow = j["shadow"].get<bool>();
+            else if (j["shadow"].is_object()) cfg.shadow = true;
+        }
+        if (j.contains("shadowColor")) cfg.shadowColor = parseColor(j["shadowColor"]);
+        if (j.contains("shadowOffset") && j["shadowOffset"].is_object()) {
+            cfg.shadowOffsetX = j["shadowOffset"].value("x", def.shadowOffsetX);
+            cfg.shadowOffsetY = j["shadowOffset"].value("y", def.shadowOffsetY);
+        }
+        cfg.anchor = j.value("anchor", def.anchor);
+        cfg.offsetX = j.value("offsetX", def.offsetX);
+        cfg.offsetY = j.value("offsetY", def.offsetY);
+        cfg.align = j.value("align", def.align);
+        return cfg;
+    }
+
+    static MenuButtonThemeEntry parseMenuButtonEntry(const json& j, const MenuButtonThemeEntry& def) {
+        MenuButtonThemeEntry entry = def;
+        if (!j.is_object()) return entry;
+        entry.action = j.value("action", def.action);
+        entry.text = j.value("text", def.text);
+        struct ColorPair {
+            const char* key;
+            bool MenuButtonThemeEntry::*flag;
+            sf::Color MenuButtonThemeEntry::*color;
+        };
+        const ColorPair pairs[] = {
+            {"normalBgColor", &MenuButtonThemeEntry::hasNormalBgColor, &MenuButtonThemeEntry::normalBgColor},
+            {"hoverBgColor", &MenuButtonThemeEntry::hasHoverBgColor, &MenuButtonThemeEntry::hoverBgColor},
+            {"pressedBgColor", &MenuButtonThemeEntry::hasPressedBgColor, &MenuButtonThemeEntry::pressedBgColor},
+            {"normalOutlineColor", &MenuButtonThemeEntry::hasNormalOutlineColor, &MenuButtonThemeEntry::normalOutlineColor},
+            {"hoverOutlineColor", &MenuButtonThemeEntry::hasHoverOutlineColor, &MenuButtonThemeEntry::hoverOutlineColor},
+            {"pressedOutlineColor", &MenuButtonThemeEntry::hasPressedOutlineColor, &MenuButtonThemeEntry::pressedOutlineColor},
+            {"normalTextColor", &MenuButtonThemeEntry::hasNormalTextColor, &MenuButtonThemeEntry::normalTextColor},
+            {"hoverTextColor", &MenuButtonThemeEntry::hasHoverTextColor, &MenuButtonThemeEntry::hoverTextColor},
+            {"pressedTextColor", &MenuButtonThemeEntry::hasPressedTextColor, &MenuButtonThemeEntry::pressedTextColor}
+        };
+        for (const auto& p : pairs) {
+            if (j.contains(p.key)) {
+                entry.*(p.flag) = true;
+                entry.*(p.color) = parseColor(j[p.key]);
+            }
+        }
+        return entry;
+    }
+
+    static MenuButtonGroupStyle parseMenuButtonGroup(const json& j, const MenuButtonGroupStyle& def) {
+        MenuButtonGroupStyle cfg = def;
+        if (!j.is_object()) return cfg;
+        cfg.width = j.value("width", def.width);
+        cfg.height = j.value("height", def.height);
+        cfg.spacing = j.value("spacing", def.spacing);
+        cfg.layout = j.value("layout", def.layout);
+        cfg.anchor = j.value("anchor", def.anchor);
+        cfg.offsetX = j.value("offsetX", def.offsetX);
+        cfg.offsetY = j.value("offsetY", def.offsetY);
+        cfg.fontSize = j.value("fontSize", def.fontSize);
+
+        struct GroupColor {
+            const char* key;
+            sf::Color MenuButtonGroupStyle::*color;
+        };
+        const GroupColor colors[] = {
+            {"normalBgColor", &MenuButtonGroupStyle::normalBgColor},
+            {"hoverBgColor", &MenuButtonGroupStyle::hoverBgColor},
+            {"pressedBgColor", &MenuButtonGroupStyle::pressedBgColor},
+            {"normalOutlineColor", &MenuButtonGroupStyle::normalOutlineColor},
+            {"hoverOutlineColor", &MenuButtonGroupStyle::hoverOutlineColor},
+            {"pressedOutlineColor", &MenuButtonGroupStyle::pressedOutlineColor},
+            {"normalTextColor", &MenuButtonGroupStyle::normalTextColor},
+            {"hoverTextColor", &MenuButtonGroupStyle::hoverTextColor},
+            {"pressedTextColor", &MenuButtonGroupStyle::pressedTextColor}
+        };
+        for (const auto& c : colors) {
+            if (j.contains(c.key)) cfg.*(c.color) = parseColor(j[c.key]);
+        }
+        if (j.contains("normalImage")) {
+            cfg.normalImage = parseNineSlice(j["normalImage"], cfg.normalImage);
+        }
+        if (j.contains("hoverImage")) {
+            cfg.hoverImage = parseNineSlice(j["hoverImage"], cfg.hoverImage);
+        }
+        if (j.contains("buttons") && j["buttons"].is_array()) {
+            cfg.buttons.clear();
+            for (const auto& b : j["buttons"]) {
+                MenuButtonThemeEntry defEntry;
+                cfg.buttons.push_back(parseMenuButtonEntry(b, defEntry));
+            }
+        }
+        return cfg;
+    }
+
+    void parseMainMenu(const json& j) {
+        if (!j.contains("mainMenu") || !j["mainMenu"].is_object()) {
+            mainMenuStyle.defined = false;
+            return;
+        }
+        const auto& mm = j["mainMenu"];
+        mainMenuStyle.defined = true;
+        if (mm.contains("title")) {
+            mainMenuStyle.title = parseMenuTextStyle(mm["title"], mainMenuStyle.title);
+        }
+        if (mm.contains("subtitle")) {
+            mainMenuStyle.subtitle = parseMenuTextStyle(mm["subtitle"], mainMenuStyle.subtitle);
+        }
+        if (mm.contains("version")) {
+            mainMenuStyle.version = parseMenuTextStyle(mm["version"], mainMenuStyle.version);
+        }
+        if (mm.contains("buttonsLarge")) {
+            mainMenuStyle.buttonsLarge =
+                parseMenuButtonGroup(mm["buttonsLarge"], mainMenuStyle.buttonsLarge);
+        }
+        if (mm.contains("buttonsSmall")) {
+            mainMenuStyle.buttonsSmall =
+                parseMenuButtonGroup(mm["buttonsSmall"], mainMenuStyle.buttonsSmall);
+        }
+    }
+
     void parseDialogueButtons(const json& j) {
         if (!j.contains("dialogueButtons")) {
             dialogueButtonsStyle.enabled = true;
@@ -386,6 +650,7 @@ public:
     ChoiceUIStyle choiceStyle;
     DialogueButtonsStyle dialogueButtonsStyle;
     NotificationStyle notificationStyle;
+    MainMenuStyle mainMenuStyle;
     CharacterScalingStyle characterScaling;
     FontConfig fonts;
 
@@ -675,6 +940,7 @@ public:
 
             parseDialogueButtons(j);
             parseCharacterScaling(j);
+            parseMainMenu(j);
 
             if (verbose) {
                 std::cout << "[UITheme] Loaded successfully" << std::endl;
