@@ -21,6 +21,10 @@ struct NineSliceConfig {
     float right = 0.0f;
     float top = 0.0f;
     float bottom = 0.0f;
+    std::string edgeMode = "stretch";
+    std::string centerMode = "stretch";
+    bool pixelSnap = true;
+    float pixelScale = 1.0f;
 };
 
 // ============================================================================
@@ -228,6 +232,10 @@ private:
         cfg.right = j.value("right", def.right);
         cfg.top = j.value("top", def.top);
         cfg.bottom = j.value("bottom", def.bottom);
+        cfg.edgeMode = j.value("edgeMode", def.edgeMode);
+        cfg.centerMode = j.value("centerMode", def.centerMode);
+        cfg.pixelSnap = j.value("pixelSnap", def.pixelSnap);
+        cfg.pixelScale = j.value("pixelScale", def.pixelScale);
         return cfg;
     }
 

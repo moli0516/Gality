@@ -22,6 +22,7 @@
 #include "../render/ChoiceUI.hpp"
 #include "../render/DialogueBox.hpp"
 #include "../render/NotificationUI.hpp"
+#include "../render/NineSliceGeometry.hpp"
 #include "../render/UItheme.hpp"
 #include "ThemeDocument.hpp"
 #include "ThemeWidgets.hpp"
@@ -75,6 +76,7 @@ private:
         std::array<sf::FloatRect, 4> sliderRects;
 
         sf::FloatRect nineImageRect;
+        sf::FloatRect ninePreviewRect;
         sf::Vector2u nineTextureSize{0, 0};
     };
 
@@ -993,12 +995,20 @@ private:
         out.push_back(makeNumber("Right", basePath + ".right", 0.0, false, 0.0, 100000.0, 1.0));
         out.push_back(makeNumber("Top", basePath + ".top", 0.0, false, 0.0, 100000.0, 1.0));
         out.push_back(makeNumber("Bottom", basePath + ".bottom", 0.0, false, 0.0, 100000.0, 1.0));
+        out.push_back(makeDropdown("Edge Mode", basePath + ".edgeMode",
+                                    {"stretch", "tile"},
+                                    doc.getString(basePath + ".edgeMode", "stretch")));
+        out.push_back(makeDropdown("Center Mode", basePath + ".centerMode",
+                                    {"stretch", "tile"},
+                                    doc.getString(basePath + ".centerMode", "stretch")));
+        out.push_back(makeCheckbox("Pixel Snap", basePath + ".pixelSnap", true));
+        out.push_back(makeNumber("Pixel Scale", basePath + ".pixelScale", 1.0, false, 0.01, 16.0, 0.05));
 
         Row canvas;
         canvas.kind = RowKind::NineSliceCanvas;
         canvas.label = "Margins";
         canvas.path = basePath;
-        canvas.height = 176.0f;
+        canvas.height = 330.0f;
         out.push_back(canvas);
     }
 
@@ -1246,22 +1256,24 @@ private:
                     row.primaryRect = editorui::makeRect(contentX + 100.0f, rowY + 5.0f, 198.0f, 26.0f);
                     break;
                 case RowKind::NineSliceCanvas: {
-                    sf::FloatRect canvas = editorui::makeRect(contentX + 8.0f, rowY + 4.0f,
-                                                              contentW - 16.0f, row.height - 12.0f);
-                    row.nineImageRect = canvas;
+                    sf::FloatRect topArea = editorui::makeRect(contentX + 8.0f, rowY + 4.0f,
+                                                               contentW - 16.0f, 140.0f);
+                    row.ninePreviewRect = editorui::makeRect(contentX + 8.0f, rowY + 148.0f,
+                                                             contentW - 16.0f, row.height - 156.0f);
+                    row.nineImageRect = topArea;
                     row.nineTextureSize = {0, 0};
                     std::string path = doc.getString(row.path + ".texturePath", "");
                     if (!path.empty()) {
                         auto size = getTextureSize(path);
                         row.nineTextureSize = size;
                         if (size.x > 0 && size.y > 0) {
-                            const float scale = std::min(canvas.size.x / static_cast<float>(size.x),
-                                                         canvas.size.y / static_cast<float>(size.y));
+                            const float scale = std::min(topArea.size.x / static_cast<float>(size.x),
+                                                         topArea.size.y / static_cast<float>(size.y));
                             const float w = static_cast<float>(size.x) * scale;
                             const float h = static_cast<float>(size.y) * scale;
                             row.nineImageRect = editorui::makeRect(
-                                canvas.position.x + (canvas.size.x - w) * 0.5f,
-                                canvas.position.y + (canvas.size.y - h) * 0.5f,
+                                topArea.position.x + (topArea.size.x - w) * 0.5f,
+                                topArea.position.y + (topArea.size.y - h) * 0.5f,
                                 w, h);
                         }
                     }
@@ -1997,6 +2009,72 @@ private:
                            sf::Color(90, 105, 140, 255), 2.0f);
     }
 
+    void drawNineSliceMiniPreview(sf::RenderTarget& target,
+                                  const Row& row,
+                                  const sf::FloatRect& card,
+                                  const std::string& label,
+                                  sf::Vector2f testSize,
+                                  const std::shared_ptr<sf::Texture>& tex) {
+        const auto& f = font();
+        editorui::drawRect(target, card, sf::Color(22, 26, 36, 255), sf::Color(55, 64, 82, 255), 1.0f);
+        editorui::drawText(target, f, label,
+                           sf::Vector2f(card.position.x + 4.0f, card.position.y + 2.0f),
+                           11, sf::Color(185, 200, 225, 255));
+        const sf::FloatRect area = editorui::makeRect(card.position.x + 4.0f,
+                                                      card.position.y + 18.0f,
+                                                      card.size.x - 8.0f,
+                                                      card.size.y - 22.0f);
+        editorui::drawRect(target, area, sf::Color(12, 14, 20, 255), sf::Color(42, 49, 64, 255), 1.0f);
+        if (!tex || row.nineTextureSize.x == 0 || row.nineTextureSize.y == 0) return;
+
+        NineSliceParams p;
+        p.textureWidth = static_cast<float>(row.nineTextureSize.x);
+        p.textureHeight = static_cast<float>(row.nineTextureSize.y);
+        p.left = static_cast<float>(doc.getNumber(row.path + ".left", 0.0));
+        p.right = static_cast<float>(doc.getNumber(row.path + ".right", 0.0));
+        p.top = static_cast<float>(doc.getNumber(row.path + ".top", 0.0));
+        p.bottom = static_cast<float>(doc.getNumber(row.path + ".bottom", 0.0));
+        p.pixelScale = static_cast<float>(doc.getNumber(row.path + ".pixelScale", 1.0));
+        p.pixelSnap = doc.getBool(row.path + ".pixelSnap", true);
+        p.edgeMode = NineSliceMode::Stretch;
+        p.centerMode = NineSliceMode::Stretch;
+        parseNineSliceMode(doc.getString(row.path + ".edgeMode", "stretch"), p.edgeMode);
+        parseNineSliceMode(doc.getString(row.path + ".centerMode", "stretch"), p.centerMode);
+        p.targetWidth = testSize.x;
+        p.targetHeight = testSize.y;
+        p.posX = 0.0f;
+        p.posY = 0.0f;
+
+        const NineSliceResult result = buildNineSliceGeometry(p);
+        if (!(result.width > 0.0f) || !(result.height > 0.0f) || result.quads.empty()) return;
+        const float scale = std::min(area.size.x / result.width, area.size.y / result.height);
+        if (!(scale > 0.0f)) return;
+        const float offsetX = area.position.x + (area.size.x - result.width * scale) * 0.5f -
+                              result.x * scale;
+        const float offsetY = area.position.y + (area.size.y - result.height * scale) * 0.5f -
+                              result.y * scale;
+
+        sf::VertexArray va(sf::PrimitiveType::Triangles, result.quads.size() * 6);
+        std::size_t vi = 0;
+        for (const auto& q : result.quads) {
+            const float x0 = offsetX + q.x * scale;
+            const float y0 = offsetY + q.y * scale;
+            const float x1 = offsetX + (q.x + q.width) * scale;
+            const float y1 = offsetY + (q.y + q.height) * scale;
+            const sf::Vector2f p00(x0, y0), p10(x1, y0), p11(x1, y1), p01(x0, y1);
+            const sf::Vector2f uv00(q.u0, q.v0), uv10(q.u1, q.v0), uv11(q.u1, q.v1), uv01(q.u0, q.v1);
+            va[vi++] = sf::Vertex{p00, sf::Color::White, uv00};
+            va[vi++] = sf::Vertex{p01, sf::Color::White, uv01};
+            va[vi++] = sf::Vertex{p11, sf::Color::White, uv11};
+            va[vi++] = sf::Vertex{p00, sf::Color::White, uv00};
+            va[vi++] = sf::Vertex{p11, sf::Color::White, uv11};
+            va[vi++] = sf::Vertex{p10, sf::Color::White, uv10};
+        }
+        sf::RenderStates states;
+        states.texture = tex.get();
+        target.draw(va, states);
+    }
+
     void drawNineSliceRow(sf::RenderTarget& target, const Row& row) {
         const auto& f = font();
         editorui::drawRect(target, row.bounds, sf::Color(18, 21, 29, 255), sf::Color(45, 52, 68, 255), 1.0f);
@@ -2033,6 +2111,22 @@ private:
             editorui::drawRect(target,
                                editorui::makeRect(row.nineImageRect.position.x, bottomY - 1.0f, row.nineImageRect.size.x, 2.0f),
                                handleColor);
+
+            const float gap = 8.0f;
+            const float cardW = (row.ninePreviewRect.size.x - gap * 2.0f) / 3.0f;
+            const float cardH = row.ninePreviewRect.size.y;
+            const char* labels[3] = {"Small 120x48", "Wide 360x48", "Tall 120x150"};
+            const sf::Vector2f testSizes[3] = {
+                sf::Vector2f(120.0f, 48.0f),
+                sf::Vector2f(360.0f, 48.0f),
+                sf::Vector2f(120.0f, 150.0f)
+            };
+            for (int i = 0; i < 3; ++i) {
+                sf::FloatRect card = editorui::makeRect(
+                    row.ninePreviewRect.position.x + static_cast<float>(i) * (cardW + gap),
+                    row.ninePreviewRect.position.y, cardW, cardH);
+                drawNineSliceMiniPreview(target, row, card, labels[i], testSizes[i], tex);
+            }
         } else {
             editorui::drawText(target, f, "Texture not found / not selected",
                                sf::Vector2f(row.bounds.position.x + 16.0f, row.bounds.position.y + 70.0f),

@@ -109,7 +109,14 @@ public:
                     style.normalImage.left,
                     style.normalImage.right,
                     style.normalImage.top,
-                    style.normalImage.bottom
+                    style.normalImage.bottom,
+                    style.normalImage.texturePath
+                );
+                btn.normalNineSlice.setOptions(
+                    style.normalImage.edgeMode,
+                    style.normalImage.centerMode,
+                    style.normalImage.pixelSnap,
+                    style.normalImage.pixelScale
                 );
                 btn.normalNineSlice.setSize(sf::Vector2f(style.width, style.height));
                 btn.normalNineSlice.setPosition(sf::Vector2f(posX, posY));
@@ -121,7 +128,14 @@ public:
                     style.hoverImage.left,
                     style.hoverImage.right,
                     style.hoverImage.top,
-                    style.hoverImage.bottom
+                    style.hoverImage.bottom,
+                    style.hoverImage.texturePath
+                );
+                btn.hoverNineSlice.setOptions(
+                    style.hoverImage.edgeMode,
+                    style.hoverImage.centerMode,
+                    style.hoverImage.pixelSnap,
+                    style.hoverImage.pixelScale
                 );
                 btn.hoverNineSlice.setSize(sf::Vector2f(style.width, style.height));
                 btn.hoverNineSlice.setPosition(sf::Vector2f(posX, posY));

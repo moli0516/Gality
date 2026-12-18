@@ -174,6 +174,17 @@ public:
         }
     }
 
+    void setOptions(const std::string& edgeMode, const std::string& centerMode,
+                    bool pixelSnap, float pixelScale) {
+        NineSliceMode edge = NineSliceMode::Stretch;
+        NineSliceMode center = NineSliceMode::Stretch;
+        if (!parseNineSliceMode(edgeMode, edge)) edge = NineSliceMode::Stretch;
+        if (!parseNineSliceMode(centerMode, center)) center = NineSliceMode::Stretch;
+        setModes(edge, center);
+        setPixelSnap(pixelSnap);
+        setPixelScale(pixelScale);
+    }
+
     // ------------------------------------------------------------------------
     // Size / position
     // ------------------------------------------------------------------------
