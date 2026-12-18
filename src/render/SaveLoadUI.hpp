@@ -11,6 +11,7 @@
 #include "../core/SaveManager.hpp"
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
+#include "../core/ResourcePath.hpp"
 
 namespace fs = std::filesystem;
 
@@ -106,7 +107,7 @@ private:
         ensureSlotsCreated();
 
         for (auto& slot : slots) {
-            std::string filePath = "saves/save_slot_" + std::to_string(slot.slotIndex) + ".json";
+            std::string filePath = ResourcePath::writableStr("saves/save_slot_" + std::to_string(slot.slotIndex) + ".json");
             SaveSnapshot snap;
 
             if (fs::exists(filePath) && SaveManager::loadGame(filePath, snap)) {
@@ -130,7 +131,7 @@ private:
                 }
 
                 // ===== 縮圖載入 =====
-                std::string thumbPath = "saves/slot_" + std::to_string(slot.slotIndex) + ".png";
+                std::string thumbPath = ResourcePath::writableStr("saves/slot_" + std::to_string(slot.slotIndex) + ".png");
 
                 if (fs::exists(thumbPath)) {
                     auto tex = std::make_shared<sf::Texture>();
@@ -329,8 +330,8 @@ public:
     // 刪除指定槽位
     // ========================================================================
     void deleteSlot(int slotIndex) {
-        std::string jsonPath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
-        std::string pngPath  = "saves/slot_" + std::to_string(slotIndex) + ".png";
+        std::string jsonPath = ResourcePath::writableStr("saves/save_slot_" + std::to_string(slotIndex) + ".json");
+        std::string pngPath  = ResourcePath::writableStr("saves/slot_" + std::to_string(slotIndex) + ".png");
 
         std::error_code ec;
         if (fs::exists(jsonPath)) {

@@ -10,6 +10,7 @@
 #include <SFML/Graphics.hpp>
 #include "ConfigManager.hpp"
 #include "SaveManager.hpp"
+#include "ResourcePath.hpp"
 
 namespace fs = std::filesystem;
 
@@ -51,17 +52,17 @@ public:
         std::error_code ec;
 
         // ===== 1. 刪除最舊的存檔（編號最大的）=====
-        std::string oldestJson = "saves/autosave_" + std::to_string(maxSlots) + ".json";
-        std::string oldestPng  = "saves/autosave_" + std::to_string(maxSlots) + ".png";
+        std::string oldestJson = ResourcePath::writableStr("saves/autosave_" + std::to_string(maxSlots) + ".json");
+        std::string oldestPng  = ResourcePath::writableStr("saves/autosave_" + std::to_string(maxSlots) + ".png");
         if (fs::exists(oldestJson)) fs::remove(oldestJson, ec);
         if (fs::exists(oldestPng))  fs::remove(oldestPng, ec);
 
         // ===== 2. 往後推移 =====
         for (int i = maxSlots - 1; i >= 1; --i) {
-            std::string srcJson = "saves/autosave_" + std::to_string(i) + ".json";
-            std::string dstJson = "saves/autosave_" + std::to_string(i + 1) + ".json";
-            std::string srcPng  = "saves/autosave_" + std::to_string(i) + ".png";
-            std::string dstPng  = "saves/autosave_" + std::to_string(i + 1) + ".png";
+            std::string srcJson = ResourcePath::writableStr("saves/autosave_" + std::to_string(i) + ".json");
+            std::string dstJson = ResourcePath::writableStr("saves/autosave_" + std::to_string(i + 1) + ".json");
+            std::string srcPng  = ResourcePath::writableStr("saves/autosave_" + std::to_string(i) + ".png");
+            std::string dstPng  = ResourcePath::writableStr("saves/autosave_" + std::to_string(i + 1) + ".png");
 
             if (fs::exists(srcJson)) {
                 fs::rename(srcJson, dstJson, ec);
@@ -77,7 +78,7 @@ public:
         }
 
         // ===== 3. 寫入最新存檔 =====
-        std::string newPath = "saves/autosave_1.json";
+        std::string newPath = ResourcePath::writableStr("saves/autosave_1.json");
         snapshot.updateTimestamp();
 
         bool ok = SaveManager::saveGame(newPath, snapshot);
@@ -108,7 +109,7 @@ public:
                 thumbBuffer.draw(fullSprite);
                 thumbBuffer.display();
 
-                std::string thumbPath = "saves/autosave_1.png";
+                std::string thumbPath = ResourcePath::writableStr("saves/autosave_1.png");
                 if (thumbBuffer.getTexture().copyToImage().saveToFile(thumbPath)) {
                     std::cout << "[AutoSave] Thumbnail saved: " << thumbPath << std::endl;
                 } else {
@@ -129,7 +130,7 @@ public:
         std::vector<std::string> result;
         int maxSlots = ConfigManager::config.save.maxAutoSaves;
         for (int i = 1; i <= maxSlots; ++i) {
-            std::string path = "saves/autosave_" + std::to_string(i) + ".json";
+            std::string path = ResourcePath::writableStr("saves/autosave_" + std::to_string(i) + ".json");
             if (fs::exists(path)) {
                 result.push_back(path);
             }
@@ -144,8 +145,8 @@ public:
         std::error_code ec;
         int maxSlots = ConfigManager::config.save.maxAutoSaves;
         for (int i = 1; i <= maxSlots; ++i) {
-            std::string jsonPath = "saves/autosave_" + std::to_string(i) + ".json";
-            std::string pngPath  = "saves/autosave_" + std::to_string(i) + ".png";
+            std::string jsonPath = ResourcePath::writableStr("saves/autosave_" + std::to_string(i) + ".json");
+            std::string pngPath  = ResourcePath::writableStr("saves/autosave_" + std::to_string(i) + ".png");
             if (fs::exists(jsonPath)) fs::remove(jsonPath, ec);
             if (fs::exists(pngPath))  fs::remove(pngPath, ec);
         }

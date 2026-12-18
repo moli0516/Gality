@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Added — macOS App Bundle
+
+- **`dist/Gality.app`** — `./build_game.sh` now produces a self-contained macOS app bundle
+  (Info.plist, app icon, bundled & relinked Homebrew dylibs, ad-hoc code signing)
+- **Writable data redirection** — saves / settings / screenshots go to
+  `~/Library/Application Support/Gality/` when running from the bundle
+- **Optional DMG** — `./build_game.sh --dmg` or `MAKE_DMG=1`
+- **Optional signing identity** — `CODESIGN_IDENTITY` env var (default ad-hoc)
+
 ### Plannedg
 
 - **Character layered parts** — blink, mouth, expression controllers

@@ -54,6 +54,7 @@
 #include "core/InputBinding.hpp"          // ⚠️ 新增
 #include "core/AchievementManager.hpp"    // ⚠️ 新增
 #include "core/AutoSaveManager.hpp"       // ⚠️ 新增
+#include "core/ResourcePath.hpp"          // macOS bundle 路徑解析
 
 #ifdef GALITY_DEV_BUILD
 #include "core/HotReloader.hpp"
@@ -247,10 +248,12 @@ struct GalityApp {
 
         // 3. 目錄
 #ifndef __EMSCRIPTEN__
-        fs::create_directories("saves");
-        fs::create_directories("screenshots");
-        fs::create_directories("assets/config");
-        fs::create_directories("assets/masks");
+        fs::create_directories(ResourcePath::writable("saves"));
+        fs::create_directories(ResourcePath::writable("screenshots"));
+        if (!ResourcePath::inBundle) {
+            fs::create_directories("assets/config");
+            fs::create_directories("assets/masks");
+        }
 #endif
 
         // 4. 配置
@@ -504,7 +507,7 @@ struct GalityApp {
     void captureScreenshot() {
 #ifndef __EMSCRIPTEN__
         try {
-            fs::create_directories("screenshots");
+            fs::create_directories(ResourcePath::writable("screenshots"));
 
             sf::Texture screenshot;
             auto winSize = window.getSize();
@@ -514,7 +517,7 @@ struct GalityApp {
             }
             screenshot.update(window);
 
-            std::string filename = "screenshots/" + getTimestamp() + ".png";
+            std::string filename = ResourcePath::writableStr("screenshots/" + getTimestamp() + ".png");
 
             if (screenshot.copyToImage().saveToFile(filename)) {
                 fs::path fullPath = fs::absolute(filename);
@@ -878,7 +881,7 @@ struct GalityApp {
         // ========================================================================
     void saveToSlot(int slotIndex) {
 #ifndef __EMSCRIPTEN__
-        std::string filePath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
+        std::string filePath = ResourcePath::writableStr("saves/save_slot_" + std::to_string(slotIndex) + ".json");
         if (!executor.getCurrentNode()) return;
 
         SaveSnapshot snapshot = executor.getCurrentPresentationState();
@@ -910,7 +913,7 @@ struct GalityApp {
             thumbBuffer.draw(fullSprite);
             thumbBuffer.display();
 
-            std::string thumbPath = "saves/slot_" + std::to_string(slotIndex) + ".png";
+            std::string thumbPath = ResourcePath::writableStr("saves/slot_" + std::to_string(slotIndex) + ".png");
             if (thumbBuffer.getTexture().copyToImage().saveToFile(thumbPath)) {
                 std::cout << "[Save] Thumbnail (" << THUMB_W << "x" << THUMB_H
                           << ") saved: " << thumbPath << std::endl;
@@ -934,7 +937,7 @@ struct GalityApp {
 
     void loadFromSlot(int slotIndex) {
     #ifndef __EMSCRIPTEN__
-        std::string filePath = "saves/save_slot_" + std::to_string(slotIndex) + ".json";
+        std::string filePath = ResourcePath::writableStr("saves/save_slot_" + std::to_string(slotIndex) + ".json");
         SaveSnapshot snapshot;
         if (!SaveManager::loadGame(filePath, snapshot)) return;
         if (!nodeIndexMap.count(snapshot.currentNodeId)) return;
@@ -1647,6 +1650,15 @@ struct GalityApp {
 // 主程式入口
 // ============================================================================
 int main() {
+#ifdef __APPLE__
+    // macOS .app bundle：將 CWD 切到 Contents/Resources，
+    // 使 data.pak 與 assets/ 的相對路徑讀取維持不變；可寫資料則改道
+    // ~/Library/Application Support/Gality/（見 ResourcePath.hpp）。
+    ResourcePath::initialize();
+    if (ResourcePath::inBundle) {
+        std::filesystem::current_path(ResourcePath::resourceDir());
+    }
+#endif
     #ifndef GALITY_DEV_BUILD
     #ifdef _WIN32
         // ⚠️ 隱藏 console（僅發行版）
