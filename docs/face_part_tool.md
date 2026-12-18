@@ -1,6 +1,8 @@
 # Face Part Detector (Optional Dev Tool)
 
-`devtools/scripts/detect_face_parts.py` is an optional authoring spike that locates eye and mouth regions on an anime character image and writes same-canvas helper masks, a preview image, and landmark metadata. It is intended to speed up creating `blink_*`, `mouth_*`, and expression overlay PNGs for layered character parts.
+`devtools/scripts/detect_face_parts.py` is an optional analysis-only authoring aid that locates eye and mouth regions on an anime character image and writes same-canvas helper masks, preview images, and landmark metadata. It is intended to speed up drawing `blink_*`, `mouth_*`, and expression overlay PNGs for layered character parts.
+
+The tool **does not generate or alter artwork**. It only writes masks, previews, and JSON metadata for human reference.
 
 The tool is **not** part of the game build, CMake targets, or Release binary. Python ML dependencies are isolated in `devtools/requirements-ml.txt` and are never added to the game's main requirements files.
 
@@ -28,21 +30,42 @@ Options:
 
 - `INPUT.png`: input image (RGBA inputs are composited onto white for detection; outputs stay at the original canvas size).
 - `--out-dir DIR`: required output directory.
-- `--padding N`: mask dilation in pixels around the detected polygons (default `4`).
+- `--padding N`: backward-compatible base mask dilation in pixels (default `4`).
+- `--eye-padding N`: eye mask dilation in pixels for `eyes_mask.png`, `eye_left_mask.png`, and `eye_right_mask.png` (default: same as `--padding`).
+- `--mouth-padding N`: mouth dilation in pixels for `mouth_mask.png` and `mouth_open_mask.png` (default: same as `--padding`).
+- `--include-brows`: include the matching eyebrow landmarks in each eye mask (default: off). Eyebrows are index 5–7 for its image-left eye and 8–10 for its image-right eye. Each contour group is convex-hulled separately; the eye mask is the union of its eye hull and optional eyebrow hull.
+- `--mouth-extend-down N`: downward extension in pixels for `mouth_open_mask.png`. Default: `0.6 x mouth width`, with a minimum of `12 px`, where mouth width is the inclusive pixel width of the mouth landmark bounding box (`x1 - x0 + 1`). The default scales conservatively with mouth size while guaranteeing enough room for a visible open-mouth edit on small mouths.
+- `--mouth-extend-side N`: sideways extension in pixels per side for `mouth_open_mask.png`. Default: `0.15 x mouth width`. The default gives a modest margin for the corners of an open mouth without covering neighboring cheeks.
+- `--min-landmark-score S`: warn for eye/mouth landmarks with confidence below `S` (default `0.3`). Warnings never fail the run and do not change detector thresholds.
 - `--device auto|cpu|mps`: PyTorch device selection (default `auto`).
 
-The tool never modifies input files. If no face is detected or detector confidence is below `0.5`, it exits non-zero with a clear message and writes nothing. There is no silent fallback.
+The tool never modifies input files. If no face is detected or detector confidence is below `0.5`, it exits non-zero with a clear message and writes nothing. There is no silent fallback. Low landmark confidence is reported as warnings and `review` quality fields rather than failure.
 
 ## Outputs
 
 All PNG outputs use the exact input canvas dimensions:
 
-- `eyes_mask.png`: white RGB with feathered alpha. White/opaque marks the eye region; pixels outside are transparent.
-- `mouth_mask.png`: same convention for the mouth region.
-- `preview.png`: input composited on white, with landmark points, index labels, polygon outlines, and mask edge overlays.
-- `parts.json`: all 28 landmark coordinates and confidences, eye/mouth bounding boxes (inclusive pixel `[x0, y0, x1, y1]`), polygon points, mask bounding boxes, detector confidence, face bbox, padding/feather settings, and tool/model versions.
+- `eyes_mask.png`: white RGB with feathered alpha for the union of both eye regions; transparent outside.
+- `eye_left_mask.png`: mask for the image-left eye (landmarks 11–16, plus 5–7 with `--include-brows`).
+- `eye_right_mask.png`: mask for the image-right eye (landmarks 17–22, plus 8–10 with `--include-brows`).
+- `mouth_mask.png`: mask for the closed-mouth region (landmarks 24–27).
+- `mouth_open_mask.png`: derived from the mouth region, extended downward by `--mouth-extend-down` and widened by `--mouth-extend-side` in canvas pixels, clamped to the canvas.
+- `preview.png`: input composited on white, with distinct colored outlines for left eye, right eye, mouth, and mouth-open masks; region labels; all landmark indices; low-confidence landmarks in red; and a legend.
+- `overlay.png`: original image (alpha-aware on white) with each of the four masks tinted semi-transparently in its preview color for placement review.
+- `parts.json`: all 28 landmark coordinates and confidences, detector confidence, face bbox, per-region polygons, inclusive mask bounding boxes `[x0, y0, x1, y1]` (`mask_bbox`), tight canvas bounding boxes `[x, y, width, height]` (`mask_bbox_xywh`), quality fields, low-confidence warnings, padding/mouth extension settings, and tool/model versions.
 
-Mask pixels are rasterized from convex hulls of the eye and mouth landmark groups, dilated with a square maximum filter (`--padding`), then feathered with a Gaussian blur (`radius = 2.0`).
+Mask pixels are rasterized from convex hull polygons (not bounding rectangles), dilated with a square maximum filter using the region padding, then feathered with a Gaussian blur (`radius = 2.0`). The mouth-open polygon is the mouth hull extruded downward and widened, then convex-hulled and clamped to the canvas.
+
+`eye_left` and `eye_right` refer to **image-left and image-right** (viewer's perspective, smaller/larger x coordinates), not the character's anatomical left/right. `parts.json` records this explicitly in `eyes.naming` and in each eye's `image_side` field.
+
+Each eye, mouth, and mouth-open region includes:
+
+```json
+"quality": "ok",
+"quality_reason": "all mouth landmarks >= min-landmark-score 0.3"
+```
+
+A region gets `"quality": "review"` when any of its eye/mouth landmarks is below `--min-landmark-score`. Each low-confidence landmark is listed under `low_confidence` with its index, name, group (`left eye`, `right eye`, `mouth`), coordinates, and score, and the same details are printed as `WARNING` lines on stderr. `mouth_open.quality` mirrors `mouth.quality` because it is derived from the mouth region.
 
 ## Landmark Layout
 
@@ -60,7 +83,16 @@ The 28 landmark indices follow the official `hysts/anime-face-detector` `demo.ip
 | 23 | `NOSE` |
 | 24-27 | `MOUTH_OUTLINE` |
 
-The eye masks use indices 11-22; the mouth mask uses indices 24-27.
+The eye masks use indices 11-22; the mouth mask uses indices 24-27. `eye_left_mask.png` uses indices 11-16 (the image-left eye) and `eye_right_mask.png` uses indices 17-22 (the image-right eye), with matching eyebrow groups 5-7 and 8-10 when `--include-brows` is enabled.
+
+## Using the Masks When Drawing Blink and Mouth Parts
+
+The masks are drawing guides only; this tool does not produce final part PNGs.
+
+- Draw only inside the mask region, on a transparent canvas of the **same size as the base character sprite**. Do not crop the final part canvas unless your layered-part pipeline expects cropped art; the mask bounding boxes in `parts.json` are provided only as a reference for the exported mask regions.
+- For a closed-eye/blink part, use `eye_left_mask.png` and `eye_right_mask.png` to locate each eye. Keep eyelashes and glasses frames in the closed-eye part so the closed expression remains visually consistent with the base sprite.
+- For a mouth-open part, draw the open mouth inside `mouth_open_mask.png`, which extends the closed-mouth region downward and sideways to leave room for the open shape. Keep the closed-mouth region as the base frame.
+- Inspect `overlay.png` to judge placement and `preview.png` to review region outlines and low-confidence landmarks before drawing.
 
 ## License and Provenance
 
@@ -75,7 +107,8 @@ The eye masks use indices 11-22; the mouth mask uses indices 24-27.
 - Heavy occlusion (hair over the face, hands, props), dark/black eyes, and glitch/visual-effect artifacts can reduce accuracy or cause detection failure. Failures are reported as non-zero exits rather than guessed fallbacks.
 - Landmark confidence values are detector outputs and are not calibrated probabilities; values may exceed 1.0.
 - Low-resolution or very large character images may need manual review of `preview.png` and manual cleanup of the generated masks. The masks are starting points, not final production parts.
-- The tool only detects near-frontal face regions; it does not identify blink frames, produce closed-eye art, or generate the final layered PNG assets automatically.
+- Regions with low-confidence landmarks are marked `review`; the detector threshold is not retuned automatically. Check `preview.png` and `overlay.png` before using a `review` region.
+- The tool only detects near-frontal face regions; it does not identify blink frames, produce closed-eye art, or generate or alter final layered PNG artwork.
 
 ## Tests
 
