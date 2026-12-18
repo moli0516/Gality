@@ -1,0 +1,4 @@
+# Optional ML dependencies for devtools/scripts/detect_face_parts.py.
+# Install into a venv outside the repository; never add to game build targets.
+anime-face-detector==0.1.0
+Pillow>=10.0
