@@ -19,7 +19,7 @@ Usage:
   python devtools/scripts/detect_face_parts.py INPUT.png --out-dir DIR \
       [--padding N] [--eye-padding N] [--mouth-padding N] [--include-brows] \
       [--mouth-extend-down N] [--mouth-extend-side N] \
-      [--min-landmark-score S] [--device auto|cpu|mps]
+      [--min-landmark-score S] [--strict] [--device auto|cpu|mps]
 
 Outputs:
   eyes_mask.png, eye_left_mask.png, eye_right_mask.png, mouth_mask.png,
@@ -30,6 +30,8 @@ This tool is analysis-only: it does not generate or alter artwork.
 Exit behavior:
   * No face detected or detector confidence below MIN_FACE_CONFIDENCE -> non-zero
     exit with a clear stderr message and no output files written.
+  * --strict -> outputs are still written, but exit code 2 if any eye_left,
+    eye_right, mouth, or mouth_open region has quality "review".
   * Missing ML dependencies -> non-zero exit with install hint; use a venv
     outside the repo and devtools/requirements-ml.txt.
 """
@@ -63,6 +65,13 @@ EYE_NAMING_NOTE = (
     "(viewer's perspective, not character anatomy); 'left' means image-left "
     "(smaller x coordinates), 'right' means image-right (larger x coordinates)."
 )
+MASK_REFERENCE_NOTE = (
+    "Masks are drawing references only; this tool does not generate or alter "
+    "artwork. quality 'ok' only means detector landmark scores passed "
+    "min-landmark-score, not that the mask is meaningful for drawing; inspect "
+    "preview.png and overlay.png before use."
+)
+STRICT_REGION_KEYS: Tuple[str, ...] = ("eye_left", "eye_right", "mouth", "mouth_open")
 
 # Official contour grouping from hysts/anime-face-detector demo.ipynb.
 FACE_BOTTOM_OUTLINE = tuple(range(0, 5))
@@ -524,6 +533,22 @@ def region_quality_fields(
     }
 
 
+def region_quality_map(document: Dict[str, Any]) -> Dict[str, str]:
+    return {
+        "eye_left": document["eyes"]["eye_left"]["quality"],
+        "eye_right": document["eyes"]["eye_right"]["quality"],
+        "mouth": document["mouth"]["quality"],
+        "mouth_open": document["mouth_open"]["quality"],
+    }
+
+
+def collect_review_regions(region_qualities: Dict[str, str]) -> List[str]:
+    return [
+        name for name in STRICT_REGION_KEYS
+        if region_qualities.get(name) == "review"
+    ]
+
+
 def _as_bbox(value: Sequence[int] | None) -> List[int] | None:
     if value is None:
         return None
@@ -603,6 +628,36 @@ def build_parts_document(
         "quality_reason": "derived from mouth region; " + mouth_quality["quality_reason"],
     }
 
+    region_qualities = {
+        "eye_left": left_quality["quality"],
+        "eye_right": right_quality["quality"],
+        "mouth": mouth_quality["quality"],
+        "mouth_open": mouth_open_quality["quality"],
+    }
+    review_regions = collect_review_regions(region_qualities)
+    usable_for_parts = len(review_regions) == 0
+    notes = [EYE_NAMING_NOTE, MASK_REFERENCE_NOTE]
+    if include_brows:
+        notes.append("Eyebrow landmarks were included in the eye masks.")
+    if review_regions:
+        notes.append(
+            "Regions marked review: " + ", ".join(review_regions) + ". "
+            "Inspect preview.png and overlay.png before using the masks for parts; "
+            "usable_for_parts is false."
+        )
+    else:
+        notes.append(
+            "All eye and mouth regions passed the landmark confidence threshold; "
+            "usable_for_parts is true. This does not guarantee the masks are "
+            "meaningful for every character."
+        )
+    if low_entries:
+        notes.append(
+            f"{len(low_entries)} eye/mouth landmark(s) below "
+            f"min-landmark-score {float(min_landmark_score):g}; "
+            "see low_confidence."
+        )
+
     extension_doc = {
         "down_px": round(float(mouth_extension["down_px"]), 3),
         "side_px": round(float(mouth_extension["side_px"]), 3),
@@ -664,6 +719,8 @@ def build_parts_document(
             "max": round(max(scores), 6),
         },
         "low_confidence": low_entries,
+        "usable_for_parts": usable_for_parts,
+        "notes": notes,
         "landmarks": landmark_entries,
         "eyes": {
             "mask_file": "eyes_mask.png",
@@ -1036,6 +1093,15 @@ def run(args: argparse.Namespace) -> int:
         f"[{TOOL_NAME}] detected face confidence={confidence:.4f} "
         f"canvas={width}x{height}{low_note} -> {out_dir}"
     )
+    review_regions = collect_review_regions(region_quality_map(document))
+    if args.strict and review_regions:
+        print(
+            f"[{TOOL_NAME}] STRICT: quality review for region(s): "
+            f"{', '.join(review_regions)}. Outputs were written to {out_dir} "
+            "but usable_for_parts is false.",
+            file=sys.stderr,
+        )
+        return 2
     return 0
 
 
@@ -1097,6 +1163,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help=(
             "Warn for eye/mouth landmarks below this confidence "
             f"(default: {DEFAULT_MIN_LANDMARK_SCORE:g})"
+        ),
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "Still write all outputs, but exit with code 2 if any of "
+            "eye_left, eye_right, mouth, or mouth_open has quality 'review'"
         ),
     )
     parser.add_argument(
