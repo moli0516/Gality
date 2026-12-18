@@ -1,225 +1,248 @@
 #pragma once
 #include <SFML/Graphics.hpp>
-#include <memory>
-#include <vector>
-#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <iostream>
+#include <memory>
+#include <string>
+#include <unordered_set>
+#include "NineSliceGeometry.hpp"
 
+// ============================================================================
+// NineSliceSprite — renders a nine-slice image as one sf::VertexArray.
+// Geometry is rebuilt lazily only when inputs change.
+// ============================================================================
 class NineSliceSprite {
 private:
     std::shared_ptr<sf::Texture> texture;
-
-    // 原始圖片尺寸
-    sf::Vector2f textureSize;
-
-    // 九宮格邊界（像素）
-    float leftBorder = 0.0f;
-    float rightBorder = 0.0f;
-    float topBorder = 0.0f;
-    float bottomBorder = 0.0f;
-
-    // 九個精靈（使用 std::vector 避免 std::array 的預設建構需求）
-    std::vector<sf::Sprite> sprites;
-
-    // 目標尺寸
-    sf::Vector2f targetSize{0.0f, 0.0f};
-
-    // 目標位置
-    sf::Vector2f targetPosition{0.0f, 0.0f};
+    NineSliceParams params;
+    std::string texturePath;
+    sf::Color tint{255, 255, 255, 255};
 
     bool initialized = false;
+    mutable bool dirty = true;
+    mutable sf::VertexArray vertices{sf::PrimitiveType::Triangles};
+    mutable NineSliceResult geometry;
+    mutable sf::FloatRect drawnBounds;
 
-    // ------------------------------------------------------------------------
-    // 取得一個全域共用的 1x1 空紋理
-    // 用於在尚未呼叫 setTexture 前，合法建構 sf::Sprite
-    // ------------------------------------------------------------------------
-    static const sf::Texture& getEmptyTexture() {
-        static sf::Texture emptyTex;
-        static bool texReady = false;
-        if (!texReady) {
-            (void)emptyTex.resize(sf::Vector2u(1, 1));
-            sf::Image img(sf::Vector2u(1, 1), sf::Color::Transparent);
-            (void)emptyTex.update(img);
-            texReady = true;
+    inline static std::unordered_set<std::string> warnedKeys;
+
+    void warnOnce(const std::string& message) const {
+        std::string key = texturePath;
+        if (key.empty()) {
+            key = "texture@0x" + std::to_string(reinterpret_cast<std::uintptr_t>(texture.get()));
         }
-        return emptyTex;
+        if (warnedKeys.insert(key).second) {
+            std::cerr << "[NineSliceSprite] " << key << ": " << message << std::endl;
+        }
     }
 
-    // ------------------------------------------------------------------------
-    // 重新計算九個 Sprite 的紋理矩形、縮放與位置
-    // ------------------------------------------------------------------------
-    void updateSprites() {
-        if (!texture || !initialized) return;
+    void applyTintToVertices() {
+        if (dirty) return;
+        const std::size_t count = vertices.getVertexCount();
+        for (std::size_t i = 0; i < count; ++i) {
+            vertices[i].color = tint;
+        }
+    }
 
-        float tw = textureSize.x;
-        float th = textureSize.y;
-        float tw2 = targetSize.x;
-        float th2 = targetSize.y;
+    void ensureBuilt() const {
+        if (!dirty) return;
+        dirty = false;
+        geometry = NineSliceResult{};
+        vertices.clear();
+        drawnBounds = sf::FloatRect(sf::Vector2f(params.posX, params.posY),
+                                    sf::Vector2f(0.0f, 0.0f));
 
-        // 檢查目標尺寸是否小於邊界總和
-        if (tw2 < leftBorder + rightBorder) tw2 = leftBorder + rightBorder;
-        if (th2 < topBorder + bottomBorder) th2 = topBorder + bottomBorder;
+        if (!initialized || !texture) return;
 
-        // 九宮格的紋理矩形
-        sf::IntRect rects[9] = {
-            // 左上、中上、右上
-            sf::IntRect({0, 0},
-                        {static_cast<int>(leftBorder), static_cast<int>(topBorder)}),
-            sf::IntRect({static_cast<int>(leftBorder), 0},
-                        {static_cast<int>(tw - leftBorder - rightBorder),
-                         static_cast<int>(topBorder)}),
-            sf::IntRect({static_cast<int>(tw - rightBorder), 0},
-                        {static_cast<int>(rightBorder), static_cast<int>(topBorder)}),
+        geometry = buildNineSliceGeometry(params);
+        if (!geometry.warning.empty()) {
+            warnOnce(geometry.warning);
+        }
+        drawnBounds = sf::FloatRect(
+            sf::Vector2f(geometry.x, geometry.y),
+            sf::Vector2f(geometry.width, geometry.height));
 
-            // 左中、中中、右中
-            sf::IntRect({0, static_cast<int>(topBorder)},
-                        {static_cast<int>(leftBorder),
-                         static_cast<int>(th - topBorder - bottomBorder)}),
-            sf::IntRect({static_cast<int>(leftBorder), static_cast<int>(topBorder)},
-                        {static_cast<int>(tw - leftBorder - rightBorder),
-                         static_cast<int>(th - topBorder - bottomBorder)}),
-            sf::IntRect({static_cast<int>(tw - rightBorder), static_cast<int>(topBorder)},
-                        {static_cast<int>(rightBorder),
-                         static_cast<int>(th - topBorder - bottomBorder)}),
+        if (geometry.quads.empty()) return;
 
-            // 左下、中下、右下
-            sf::IntRect({0, static_cast<int>(th - bottomBorder)},
-                        {static_cast<int>(leftBorder), static_cast<int>(bottomBorder)}),
-            sf::IntRect({static_cast<int>(leftBorder), static_cast<int>(th - bottomBorder)},
-                        {static_cast<int>(tw - leftBorder - rightBorder),
-                         static_cast<int>(bottomBorder)}),
-            sf::IntRect({static_cast<int>(tw - rightBorder),
-                         static_cast<int>(th - bottomBorder)},
-                        {static_cast<int>(rightBorder), static_cast<int>(bottomBorder)})
-        };
+        // SFML 3's default RenderStates coordinate type is Pixels.
+        const float texW = params.textureWidth;
+        const float texH = params.textureHeight;
+        vertices.resize(geometry.quads.size() * 6);
+        std::size_t vi = 0;
+        for (const auto& q : geometry.quads) {
+            const float x0 = q.x;
+            const float y0 = q.y;
+            const float x1 = q.x + q.width;
+            const float y1 = q.y + q.height;
 
-        // 目標區域的位置與尺寸
-        struct Region {
-            sf::Vector2f pos;
-            sf::Vector2f size;
-        };
+            const sf::Vector2f p00(x0, y0);
+            const sf::Vector2f p10(x1, y0);
+            const sf::Vector2f p11(x1, y1);
+            const sf::Vector2f p01(x0, y1);
+            const sf::Vector2f uv00(q.u0 * texW, q.v0 * texH);
+            const sf::Vector2f uv10(q.u1 * texW, q.v0 * texH);
+            const sf::Vector2f uv11(q.u1 * texW, q.v1 * texH);
+            const sf::Vector2f uv01(q.u0 * texW, q.v1 * texH);
 
-        Region regions[9] = {
-            // 左上、中上、右上
-            {{0.0f, 0.0f}, {leftBorder, topBorder}},
-            {{leftBorder, 0.0f}, {tw2 - leftBorder - rightBorder, topBorder}},
-            {{tw2 - rightBorder, 0.0f}, {rightBorder, topBorder}},
-
-            // 左中、中中、右中
-            {{0.0f, topBorder}, {leftBorder, th2 - topBorder - bottomBorder}},
-            {{leftBorder, topBorder}, {tw2 - leftBorder - rightBorder, th2 - topBorder - bottomBorder}},
-            {{tw2 - rightBorder, topBorder}, {rightBorder, th2 - topBorder - bottomBorder}},
-
-            // 左下、中下、右下
-            {{0.0f, th2 - bottomBorder}, {leftBorder, bottomBorder}},
-            {{leftBorder, th2 - bottomBorder}, {tw2 - leftBorder - rightBorder, bottomBorder}},
-            {{tw2 - rightBorder, th2 - bottomBorder}, {rightBorder, bottomBorder}}
-        };
-
-        for (int i = 0; i < 9; ++i) {
-            // 重新綁定紋理
-            sprites[i].setTexture(*texture, true);
-            sprites[i].setTextureRect(rects[i]);
-
-            float sx = (rects[i].size.x > 0)
-                ? regions[i].size.x / static_cast<float>(rects[i].size.x)
-                : 1.0f;
-            float sy = (rects[i].size.y > 0)
-                ? regions[i].size.y / static_cast<float>(rects[i].size.y)
-                : 1.0f;
-
-            sprites[i].setScale(sf::Vector2f(sx, sy));
-            sprites[i].setPosition(sf::Vector2f(
-                targetPosition.x + regions[i].pos.x,
-                targetPosition.y + regions[i].pos.y
-            ));
+            vertices[vi++] = sf::Vertex{p00, tint, uv00};
+            vertices[vi++] = sf::Vertex{p01, tint, uv01};
+            vertices[vi++] = sf::Vertex{p11, tint, uv11};
+            vertices[vi++] = sf::Vertex{p00, tint, uv00};
+            vertices[vi++] = sf::Vertex{p11, tint, uv11};
+            vertices[vi++] = sf::Vertex{p10, tint, uv10};
         }
     }
 
 public:
-    // ------------------------------------------------------------------------
-    // 預設建構：使用 std::vector 初始化 9 個 Sprite（綁定空紋理）
-    // ------------------------------------------------------------------------
-    NineSliceSprite() {
-        const sf::Texture& emptyTex = getEmptyTexture();
-        sprites.reserve(9);
-        for (int i = 0; i < 9; ++i) {
-            sprites.emplace_back(emptyTex);
-        }
-    }
+    NineSliceSprite() = default;
 
     // ------------------------------------------------------------------------
-    // 設定紋理與九宮格邊界
+    // Texture / borders
     // ------------------------------------------------------------------------
     void setTexture(std::shared_ptr<sf::Texture> tex,
-                    float left, float right, float top, float bottom) {
-        texture = tex;
-        leftBorder = left;
-        rightBorder = right;
-        topBorder = top;
-        bottomBorder = bottom;
+                    float left, float right, float top, float bottom,
+                    const std::string& path = "") {
+        bool changed = (texture != tex) ||
+                       (params.left != left) ||
+                       (params.right != right) ||
+                       (params.top != top) ||
+                       (params.bottom != bottom) ||
+                       (texturePath != path);
+
+        texture = std::move(tex);
+        params.left = left;
+        params.right = right;
+        params.top = top;
+        params.bottom = bottom;
+        texturePath = path;
 
         if (texture) {
-            auto size = texture->getSize();
-            textureSize = sf::Vector2f(
-                static_cast<float>(size.x),
-                static_cast<float>(size.y)
-            );
+            const auto size = texture->getSize();
+            const float tw = static_cast<float>(size.x);
+            const float th = static_cast<float>(size.y);
+            if (params.textureWidth != tw || params.textureHeight != th) {
+                params.textureWidth = tw;
+                params.textureHeight = th;
+                changed = true;
+            }
         }
 
-        initialized = true;
-        updateSprites();
+        const bool nowInitialized = (texture != nullptr);
+        if (initialized != nowInitialized) {
+            initialized = nowInitialized;
+            changed = true;
+        }
+        if (changed) dirty = true;
     }
 
-    // 設定目標尺寸
+    void setEdgeMode(NineSliceMode mode) {
+        if (params.edgeMode != mode) {
+            params.edgeMode = mode;
+            dirty = true;
+        }
+    }
+
+    void setCenterMode(NineSliceMode mode) {
+        if (params.centerMode != mode) {
+            params.centerMode = mode;
+            dirty = true;
+        }
+    }
+
+    void setModes(NineSliceMode edge, NineSliceMode center) {
+        setEdgeMode(edge);
+        setCenterMode(center);
+    }
+
+    void setPixelSnap(bool enabled) {
+        if (params.pixelSnap != enabled) {
+            params.pixelSnap = enabled;
+            dirty = true;
+        }
+    }
+
+    void setHalfTexelInset(bool enabled) {
+        if (params.halfTexelInset != enabled) {
+            params.halfTexelInset = enabled;
+            dirty = true;
+        }
+    }
+
+    void setPixelScale(float scale) {
+        const float clamped = (scale > 0.0f) ? scale : 1.0f;
+        if (std::abs(params.pixelScale - clamped) > 1e-6f) {
+            params.pixelScale = clamped;
+            dirty = true;
+        }
+    }
+
+    void setOptions(const std::string& edgeMode, const std::string& centerMode,
+                    bool pixelSnap, float pixelScale) {
+        NineSliceMode edge = NineSliceMode::Stretch;
+        NineSliceMode center = NineSliceMode::Stretch;
+        if (!parseNineSliceMode(edgeMode, edge)) edge = NineSliceMode::Stretch;
+        if (!parseNineSliceMode(centerMode, center)) center = NineSliceMode::Stretch;
+        setModes(edge, center);
+        setPixelSnap(pixelSnap);
+        setPixelScale(pixelScale);
+    }
+
+    // ------------------------------------------------------------------------
+    // Size / position
+    // ------------------------------------------------------------------------
     void setSize(sf::Vector2f size) {
-        targetSize = size;
-        updateSprites();
+        if (params.targetWidth != size.x || params.targetHeight != size.y) {
+            params.targetWidth = size.x;
+            params.targetHeight = size.y;
+            dirty = true;
+        }
     }
 
     void setSize(float width, float height) {
         setSize(sf::Vector2f(width, height));
     }
 
-    // 設定位置
     void setPosition(sf::Vector2f pos) {
-        targetPosition = pos;
-        updateSprites();
+        if (params.posX != pos.x || params.posY != pos.y) {
+            params.posX = pos.x;
+            params.posY = pos.y;
+            dirty = true;
+        }
     }
 
     void setPosition(float x, float y) {
         setPosition(sf::Vector2f(x, y));
     }
 
-    // 設定顏色（整體染色）
+    // ------------------------------------------------------------------------
+    // Tint
+    // ------------------------------------------------------------------------
     void setColor(sf::Color color) {
-        for (auto& sprite : sprites) {
-            sprite.setColor(color);
-        }
+        tint = color;
+        applyTintToVertices();
     }
 
-    // 設定透明度（只改 alpha）
     void setAlpha(std::uint8_t alpha) {
-        for (auto& sprite : sprites) {
-            sf::Color c = sprite.getColor();
-            c.a = alpha;
-            sprite.setColor(c);
-        }
+        tint.a = alpha;
+        applyTintToVertices();
     }
 
-    // 繪製
+    // ------------------------------------------------------------------------
+    // Drawing / queries
+    // ------------------------------------------------------------------------
     void draw(sf::RenderTarget& target) const {
-        if (!initialized) return;
-        for (const auto& sprite : sprites) {
-            target.draw(sprite);
-        }
+        ensureBuilt();
+        if (!initialized || !texture || vertices.getVertexCount() == 0) return;
+        sf::RenderStates states;
+        states.texture = texture.get();
+        target.draw(vertices, states);
     }
 
-    // 取得邊界（用於碰撞偵測）
     sf::FloatRect getGlobalBounds() const {
-        return sf::FloatRect(targetPosition, targetSize);
+        ensureBuilt();
+        return drawnBounds;
     }
 
-    // 是否已初始化
     bool isInitialized() const { return initialized; }
 };

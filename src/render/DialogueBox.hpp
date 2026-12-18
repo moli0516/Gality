@@ -541,7 +541,14 @@ public:
                     style.backgroundImage.left,
                     style.backgroundImage.right,
                     style.backgroundImage.top,
-                    style.backgroundImage.bottom
+                    style.backgroundImage.bottom,
+                    style.backgroundImage.texturePath
+                );
+                boxNineSlice.setOptions(
+                    style.backgroundImage.edgeMode,
+                    style.backgroundImage.centerMode,
+                    style.backgroundImage.pixelSnap,
+                    style.backgroundImage.pixelScale
                 );
                 boxNineSlice.setSize(sf::Vector2f(style.width, style.height));
                 boxNineSlice.setPosition(sf::Vector2f(style.posX, style.posY));
@@ -567,7 +574,14 @@ public:
                     style.nameBoxImage.left,
                     style.nameBoxImage.right,
                     style.nameBoxImage.top,
-                    style.nameBoxImage.bottom
+                    style.nameBoxImage.bottom,
+                    style.nameBoxImage.texturePath
+                );
+                nameBoxNineSlice.setOptions(
+                    style.nameBoxImage.edgeMode,
+                    style.nameBoxImage.centerMode,
+                    style.nameBoxImage.pixelSnap,
+                    style.nameBoxImage.pixelScale
                 );
                 nameBoxNineSlice.setSize(sf::Vector2f(style.nameBoxWidth, style.nameBoxHeight));
                 nameBoxNineSlice.setPosition(sf::Vector2f(style.nameBoxPosX, style.nameBoxPosY));

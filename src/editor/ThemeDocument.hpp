@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -102,7 +103,8 @@ private:
             "fontSize", "nameFontSize", "dialogueFontSize",
             "titleFontSize", "subtitleFontSize",
             "lineWidth", "lineHeight", "accentWidth",
-            "slideDuration", "infoDuration", "chapterDuration", "skipInterval"
+            "slideDuration", "infoDuration", "chapterDuration", "skipInterval",
+            "pixelScale"
         };
         for (const char* k : keys) {
             if (key == k) return true;
@@ -131,9 +133,49 @@ private:
         return std::filesystem::exists(std::filesystem::path(normalized), ec);
     }
 
+    static bool readPngSize(const std::string& path, int& outWidth, int& outHeight) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open()) return false;
+        unsigned char header[24];
+        file.read(reinterpret_cast<char*>(header), 24);
+        if (file.gcount() != 24) return false;
+        static const unsigned char signature[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+        if (std::memcmp(header, signature, 8) != 0) return false;
+        if (!(header[12] == 'I' && header[13] == 'H' && header[14] == 'D' && header[15] == 'R')) {
+            return false;
+        }
+        outWidth = (static_cast<int>(header[16]) << 24) |
+                   (static_cast<int>(header[17]) << 16) |
+                   (static_cast<int>(header[18]) << 8) |
+                   static_cast<int>(header[19]);
+        outHeight = (static_cast<int>(header[20]) << 24) |
+                    (static_cast<int>(header[21]) << 16) |
+                    (static_cast<int>(header[22]) << 8) |
+                    static_cast<int>(header[23]);
+        return outWidth > 0 && outHeight > 0;
+    }
+
     void validateValue(const Json& value, const std::string& key,
                        const std::string& pathStr,
                        std::vector<ValidationError>& errors) const {
+        if (!pathStr.empty() && (key == "edgeMode" || key == "centerMode")) {
+            if (!value.is_string()) {
+                errors.push_back({pathStr, "mode must be \"stretch\" or \"tile\""});
+            } else {
+                const std::string mode = value.get<std::string>();
+                if (mode != "stretch" && mode != "tile") {
+                    errors.push_back({pathStr, "mode must be \"stretch\" or \"tile\""});
+                }
+            }
+            return;
+        }
+        if (!pathStr.empty() && key == "pixelSnap") {
+            if (!value.is_boolean()) {
+                errors.push_back({pathStr, "must be a boolean"});
+            }
+            return;
+        }
+
         if (!pathStr.empty() && isColorKey(key)) {
             if (!value.is_array() || (value.size() != 3 && value.size() != 4)) {
                 errors.push_back({pathStr, "color must be an array of 3 or 4 integers"});
@@ -175,29 +217,67 @@ private:
             const bool hasTexture = value.contains("texturePath");
             if (hasTexture) {
                 const auto& tp = value["texturePath"];
+                std::string texturePath;
+                bool textureExists = false;
                 if (!tp.is_string()) {
                     errors.push_back({pathStr + ".texturePath", "must be a string"});
                 } else {
-                    const std::string texturePath = tp.get<std::string>();
+                    texturePath = tp.get<std::string>();
                     if (value.value("enabled", false) && texturePath.empty()) {
                         errors.push_back({pathStr + ".texturePath", "enabled image requires a texturePath"});
                     }
-                    if (!texturePath.empty() && !isTexturePathUnderAssets(texturePath)) {
-                        errors.push_back({pathStr + ".texturePath",
-                                          "texturePath must exist under assets/ (" + texturePath + ")"});
+                    if (!texturePath.empty()) {
+                        textureExists = isTexturePathUnderAssets(texturePath);
+                        if (!textureExists) {
+                            errors.push_back({pathStr + ".texturePath",
+                                              "texturePath must exist under assets/ (" + texturePath + ")"});
+                        }
                     }
                 }
+
+                double borderLeft = 0.0, borderRight = 0.0, borderTop = 0.0, borderBottom = 0.0;
+                bool bordersNumeric = true;
                 for (const char* marginKey : {"left", "right", "top", "bottom"}) {
                     if (!value.contains(marginKey)) continue;
                     const auto& m = value[marginKey];
                     if (!m.is_number()) {
                         errors.push_back({pathStr + "." + marginKey, "margin must be a number"});
+                        bordersNumeric = false;
                     } else if (m.get<double>() < 0.0) {
                         errors.push_back({pathStr + "." + marginKey, "margin must be >= 0"});
+                        bordersNumeric = false;
+                    } else {
+                        const double v = m.get<double>();
+                        if (std::string(marginKey) == "left") borderLeft = v;
+                        else if (std::string(marginKey) == "right") borderRight = v;
+                        else if (std::string(marginKey) == "top") borderTop = v;
+                        else if (std::string(marginKey) == "bottom") borderBottom = v;
                     }
                 }
                 if (value.contains("enabled") && !value["enabled"].is_boolean()) {
                     errors.push_back({pathStr + ".enabled", "must be a boolean"});
+                }
+
+                if (textureExists && bordersNumeric) {
+                    std::string normalized = texturePath;
+                    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+                    int pngWidth = 0;
+                    int pngHeight = 0;
+                    if (!readPngSize(normalized, pngWidth, pngHeight)) {
+                        errors.push_back({pathStr + ".texturePath",
+                                          "texture must be a readable PNG (" + texturePath + ")"});
+                    } else {
+                        if (borderLeft + borderRight > static_cast<double>(pngWidth)) {
+                            errors.push_back({pathStr,
+                                              "left + right borders exceed texture width " +
+                                                  std::to_string(pngWidth)});
+                        }
+                        if (borderTop + borderBottom > static_cast<double>(pngHeight)) {
+                            errors.push_back({pathStr,
+                                              "top + bottom borders exceed texture height " +
+                                                  std::to_string(pngHeight)});
+                        }
+                    }
                 }
             }
             for (auto it = value.begin(); it != value.end(); ++it) {

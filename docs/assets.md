@@ -281,6 +281,10 @@ senior_corrupt.png
 UI elements like the dialogue box and choice buttons can use **nine-slice**
 images for decorative borders.
 
+> **New sprites**: follow the [UI Sprite Standard](ui_sprite_standard.md) for
+> PNG format, naming (`ui_<element>_<state>.png`), recommended sizes/borders,
+> color-bleed dilation, the validator and the pre-commit checklist.
+
 ### Format
 
 | Property | Recommendation |
@@ -367,7 +371,8 @@ assets/ui/dialogue_box.png
 **This is a starting point.** Manually verify that the boundaries fully
 enclose the corner decorations.
 
-See [UI Guide § 7](ui_guide.md#7-nine-slice-images) for configuration.
+See [UI Guide § 7](ui_theme.md#7-nine-slice-images) for configuration and the
+[UI Sprite Standard](ui_sprite_standard.md) for sprite production details.
 
 ### Common Mistake: Boundaries Too Small
 
@@ -1081,7 +1086,8 @@ runtime leaves plenty of budget for content.
 ## Related Documentation
 
 - **[Script Language](script_language.md)** — Using assets in scripts
-- **[UI Guide](ui_guide.md)** — Configuring UI assets
+- **[UI Guide](ui_theme.md)** — Configuring UI assets
+- **[UI Sprite Standard](ui_sprite_standard.md)** — Nine-slice sprite format, sizes, borders and checklist
 - **[Character Guide](character_guide.md)** — Character sprite details
 - **[Getting Started](getting_started.md)** — Installation and setup
 
