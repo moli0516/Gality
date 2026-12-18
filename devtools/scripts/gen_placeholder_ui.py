@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate clean placeholder nine-slice UI sprites in assets/ui/.
 
-Writes the four standard sprite placeholders:
-  ui_dialogue_box.png, ui_name_box.png, ui_choice_normal.png, ui_choice_hover.png
+Writes the standard sprite placeholders:
+  ui_dialogue_box.png, ui_name_box.png, ui_choice_normal.png, ui_choice_hover.png,
+  ui_menu_button_normal.png, ui_menu_button_hover.png
 
 Uses only the Python standard library. Existing files are never overwritten
 unless --force is passed.
@@ -26,6 +27,8 @@ SPRITES: List[Tuple[str, int, int, int, int, int, int, int, Tuple[int, int, int,
     ("ui_name_box.png",     256, 96,  20, 20, 20, 20, 12, OUTLINE_NORMAL),
     ("ui_choice_normal.png", 256, 96, 40, 40, 15, 15, 12, OUTLINE_NORMAL),
     ("ui_choice_hover.png",  256, 96, 40, 40, 15, 15, 12, OUTLINE_HOVER),
+    ("ui_menu_button_normal.png", 240, 72, 32, 32, 24, 24, 12, OUTLINE_NORMAL),
+    ("ui_menu_button_hover.png",  240, 72, 32, 32, 24, 24, 12, OUTLINE_HOVER),
 ]
 
 

@@ -225,6 +225,12 @@ def display_size_for(root: dict, path: Tuple[str, ...]) -> Optional[Tuple[float,
     if top == "dialogueButtons":
         b = root.get("dialogueButtons", {})
         return b.get("buttonWidth"), b.get("buttonHeight")
+    if top == "mainMenu" and len(path) > 2:
+        groups = root.get("mainMenu", {})
+        if isinstance(groups, dict):
+            group = groups.get(path[1], {})
+            if isinstance(group, dict):
+                return group.get("width"), group.get("height")
     return None
 
 
