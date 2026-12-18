@@ -37,9 +37,10 @@ Options:
 - `--mouth-extend-down N`: downward extension in pixels for `mouth_open_mask.png`. Default: `0.6 x mouth width`, with a minimum of `12 px`, where mouth width is the inclusive pixel width of the mouth landmark bounding box (`x1 - x0 + 1`). The default scales conservatively with mouth size while guaranteeing enough room for a visible open-mouth edit on small mouths.
 - `--mouth-extend-side N`: sideways extension in pixels per side for `mouth_open_mask.png`. Default: `0.15 x mouth width`. The default gives a modest margin for the corners of an open mouth without covering neighboring cheeks.
 - `--min-landmark-score S`: warn for eye/mouth landmarks with confidence below `S` (default `0.3`). Warnings never fail the run and do not change detector thresholds.
+- `--strict`: still write all outputs, but exit with code `2` and print a stderr message listing the reviewed regions if any of `eye_left`, `eye_right`, `mouth`, or `mouth_open` has `quality: "review"`. Without `--strict`, the tool keeps the default behavior: warnings are printed and the exit code remains `0`.
 - `--device auto|cpu|mps`: PyTorch device selection (default `auto`).
 
-The tool never modifies input files. If no face is detected or detector confidence is below `0.5`, it exits non-zero with a clear message and writes nothing. There is no silent fallback. Low landmark confidence is reported as warnings and `review` quality fields rather than failure.
+The tool never modifies input files. If no face is detected or detector confidence is below `0.5`, it exits non-zero with a clear message and writes nothing. There is no silent fallback. Low landmark confidence is reported as warnings and `review` quality fields rather than failure, unless `--strict` is used.
 
 ## Outputs
 
@@ -52,7 +53,7 @@ All PNG outputs use the exact input canvas dimensions:
 - `mouth_open_mask.png`: derived from the mouth region, extended downward by `--mouth-extend-down` and widened by `--mouth-extend-side` in canvas pixels, clamped to the canvas.
 - `preview.png`: input composited on white, with distinct colored outlines for left eye, right eye, mouth, and mouth-open masks; region labels; all landmark indices; low-confidence landmarks in red; and a legend.
 - `overlay.png`: original image (alpha-aware on white) with each of the four masks tinted semi-transparently in its preview color for placement review.
-- `parts.json`: all 28 landmark coordinates and confidences, detector confidence, face bbox, per-region polygons, inclusive mask bounding boxes `[x0, y0, x1, y1]` (`mask_bbox`), tight canvas bounding boxes `[x, y, width, height]` (`mask_bbox_xywh`), quality fields, low-confidence warnings, padding/mouth extension settings, and tool/model versions.
+- `parts.json`: all 28 landmark coordinates and confidences, detector confidence, face bbox, per-region polygons, inclusive mask bounding boxes `[x0, y0, x1, y1]` (`mask_bbox`), tight canvas bounding boxes `[x, y, width, height]` (`mask_bbox_xywh`), quality fields, low-confidence warnings, top-level `usable_for_parts` boolean, top-level `notes` list, padding/mouth extension settings, and tool/model versions.
 
 Mask pixels are rasterized from convex hull polygons (not bounding rectangles), dilated with a square maximum filter using the region padding, then feathered with a Gaussian blur (`radius = 2.0`). The mouth-open polygon is the mouth hull extruded downward and widened, then convex-hulled and clamped to the canvas.
 
@@ -66,6 +67,8 @@ Each eye, mouth, and mouth-open region includes:
 ```
 
 A region gets `"quality": "review"` when any of its eye/mouth landmarks is below `--min-landmark-score`. Each low-confidence landmark is listed under `low_confidence` with its index, name, group (`left eye`, `right eye`, `mouth`), coordinates, and score, and the same details are printed as `WARNING` lines on stderr. `mouth_open.quality` mirrors `mouth.quality` because it is derived from the mouth region.
+
+`parts.json` also includes `usable_for_parts`, which is `true` only when all four regions (`eye_left`, `eye_right`, `mouth`, and `mouth_open`) have quality `ok`, and a `notes` list describing naming, reference-only usage, confidence caveats, and any regions marked `review`. With `--strict`, a false `usable_for_parts` causes exit code `2` after all outputs are written.
 
 ## Landmark Layout
 
@@ -108,6 +111,9 @@ The masks are drawing guides only; this tool does not produce final part PNGs.
 - Landmark confidence values are detector outputs and are not calibrated probabilities; values may exceed 1.0.
 - Low-resolution or very large character images may need manual review of `preview.png` and manual cleanup of the generated masks. The masks are starting points, not final production parts.
 - Regions with low-confidence landmarks are marked `review`; the detector threshold is not retuned automatically. Check `preview.png` and `overlay.png` before using a `review` region.
+- Quality `"ok"` only means the detector scores passed the landmark-confidence threshold, **not** that the mask is meaningful or suitable for drawing parts. A high detector score can still place a mask over the wrong visual feature.
+- Unsuitable images include fully black or missing eyes, a mouth that is already wide open in the base sprite, heavy hair occlusion over the eyes or mouth, and glitch/visual-effect artifacts. `senior_corrupt.png` is an example of an unsuitable image: it produces a high face-detection score but has low-confidence mouth landmarks and a wide corrupt grin, so its mouth/mouth-open regions are marked `review`. Such characters should not use blink/mouth parts; drawing parts over them would not produce a coherent layered animation.
+- Use `--strict` in automation or batch checks to exit with code `2` when any of `eye_left`, `eye_right`, `mouth`, or `mouth_open` is marked `review`; inspect the regions listed in the stderr message. `usable_for_parts` in `parts.json` is `true` only when all four regions are `ok`, but even `true` requires visual confirmation in `preview.png` and `overlay.png`.
 - The tool only detects near-frontal face regions; it does not identify blink frames, produce closed-eye art, or generate or alter final layered PNG artwork.
 
 ## Tests
