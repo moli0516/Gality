@@ -60,6 +60,7 @@
 #include "core/HotReloader.hpp"
 #include "render/DebugOverlay.hpp"
 #include "render/NodeGraphViewer.hpp"
+#include "editor/ThemeEditor.hpp"
 #endif
 
 namespace fs = std::filesystem;
@@ -158,6 +159,7 @@ struct GalityApp {
     std::unique_ptr<HotReloader> hotReloader;
     DebugOverlay debugOverlay;
     NodeGraphViewer nodeGraphViewer;
+    std::unique_ptr<ThemeEditor> themeEditor;
 #endif
 
     // ===== 狀態 =====
@@ -352,6 +354,19 @@ struct GalityApp {
             "assets/shaders/blur.frag"
         );
 #endif
+        if (ResourcePath::inBundle) {
+            std::cout << "[Boot] UI Theme Editor disabled inside app bundle" << std::endl;
+        } else {
+            themeEditor = std::make_unique<ThemeEditor>();
+            if (themeEditor->initialize("assets/config/ui_theme.json",
+                                        "assets/config/ui_sounds.json")) {
+                themeEditor->setReloadCallback([this]() { reloadUITheme(); });
+                std::cout << "[Boot] UI Theme Editor initialized (F3)" << std::endl;
+            } else {
+                std::cerr << "[Boot] UI Theme Editor failed to initialize" << std::endl;
+                themeEditor.reset();
+            }
+        }
 #endif
 
         // ====================================================================
@@ -804,6 +819,28 @@ struct GalityApp {
         // ========================================================================
     // 套用設定到 runtime
     // ========================================================================
+#ifdef GALITY_DEV_BUILD
+    void reloadUITheme() {
+        uiTheme.loadFromFile("assets/config/ui_theme.json");
+        FontManager::instance().initialize(
+            uiTheme.fonts.available,
+            uiTheme.fonts.defaultName
+        );
+        dialogueBox.applyTheme(uiTheme.dialogueStyle, uiTheme.dialogueButtonsStyle, false);
+        dialogueBox.setFont(uiTheme.dialogueStyle.dialogueFont);
+        choiceUI.applyTheme(uiTheme.choiceStyle);
+        notificationUI.setStyle(uiTheme.notificationStyle);
+        layerRenderer.setDialogueBoxReservedHeight(uiTheme.dialogueStyle.height);
+        layerRenderer.setScaleFactors(
+            uiTheme.characterScaling.single,
+            uiTheme.characterScaling.doubleSlot,
+            uiTheme.characterScaling.triple,
+            uiTheme.characterScaling.bottomOffset
+        );
+        std::cout << "[UIEditor] Reloaded ui_theme.json into runtime UI" << std::endl;
+    }
+#endif
+
     void applySettingsToRuntime() {
         std::cout << "[Settings] Applying to runtime..." << std::endl;
 
@@ -1020,6 +1057,28 @@ struct GalityApp {
                 static_cast<int>(logicalMousePosF.x),
                 static_cast<int>(logicalMousePosF.y)
             );
+
+#ifdef GALITY_DEV_BUILD
+            if (themeEditor) {
+                if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
+                    if (keyBtn->code == sf::Keyboard::Key::F3) {
+                        if (themeEditor->isVisible()) {
+                            themeEditor->setVisible(false);
+                        } else {
+                            if (debugOverlay.getIsVisible()) debugOverlay.toggle();
+                            if (nodeGraphViewer.getIsVisible()) nodeGraphViewer.toggle();
+                            themeEditor->setVisible(true);
+                        }
+                        continue;
+                    }
+                }
+                if (themeEditor->isVisible()) {
+                    if (themeEditor->handleEvent(*event, logicalMousePosF)) {
+                        continue;
+                    }
+                }
+            }
+#endif
 
             // 全域滑鼠放開事件（處理 Skip 停止）
             if (const auto* mouseRel = event->getIf<sf::Event::MouseButtonReleased>()) {
@@ -1505,7 +1564,8 @@ struct GalityApp {
         bool shouldBlur = titleMenu.isVisible() || backlogUI.isVisible() ||
                           settingsUI.getIsVisible() || saveLoadUI.isVisible();
 #ifdef GALITY_DEV_BUILD
-        shouldBlur = shouldBlur || debugOverlay.getIsVisible() || nodeGraphViewer.getIsVisible();
+        shouldBlur = shouldBlur || debugOverlay.getIsVisible() || nodeGraphViewer.getIsVisible() ||
+                     (themeEditor && themeEditor->isVisible());
 #endif
 
         if (!ConfigManager::config.enablePostFX) {
@@ -1565,6 +1625,9 @@ struct GalityApp {
         nodeGraphViewer.draw(window, nodeIndexMap, executor, [this]() {
             syncCurrentNodeState(false, false);
         });
+        if (themeEditor && themeEditor->isVisible()) {
+            themeEditor->draw(window);
+        }
 #endif
 
         window.display();

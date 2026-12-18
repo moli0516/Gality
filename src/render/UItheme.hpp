@@ -293,6 +293,24 @@ public:
     FontConfig fonts;
 
     bool loadFromFile(const std::string& filePath) {
+#ifdef GALITY_DEV_BUILD
+        std::string payload;
+        std::ifstream loose(filePath, std::ios::binary);
+        if (loose.is_open()) {
+            std::stringstream ss;
+            ss << loose.rdbuf();
+            payload = ss.str();
+            std::cout << "[UITheme] Loading from loose file (DEVELOP): " << filePath << std::endl;
+            return loadFromString(payload);
+        }
+
+        if (!AssetPack::readTextFile(filePath, payload, "data.pak")) {
+            std::cerr << "[UITheme] Failed to open: " << filePath << std::endl;
+            return false;
+        }
+        std::cout << "[UITheme] Loading from data.pak (DEVELOP): " << filePath << std::endl;
+        return loadFromString(payload);
+#else
         std::string payload;
         bool fromPak = AssetPack::readTextFile(filePath, payload, "data.pak");
 
@@ -306,10 +324,13 @@ public:
             ss << file.rdbuf();
             payload = ss.str();
         }
+        return loadFromString(payload);
+#endif
+    }
 
+    bool loadFromJson(const json& j, bool verbose = true) {
+        *this = UITheme();
         try {
-            json j = json::parse(payload);
-
             // ⚠️ 字型配置
             if (j.contains("fonts")) {
                 const auto& f = j["fonts"];
@@ -470,8 +491,20 @@ public:
             parseDialogueButtons(j);
             parseCharacterScaling(j);
 
-            std::cout << "[UITheme] Loaded successfully" << std::endl;
+            if (verbose) {
+                std::cout << "[UITheme] Loaded successfully" << std::endl;
+            }
             return true;
+        } catch (const std::exception& e) {
+            std::cerr << "[UITheme] Parse error: " << e.what() << std::endl;
+            return false;
+        }
+    }
+
+    bool loadFromString(const std::string& payload, bool verbose = true) {
+        try {
+            json j = json::parse(payload);
+            return loadFromJson(j, verbose);
         } catch (const std::exception& e) {
             std::cerr << "[UITheme] Parse error: " << e.what() << std::endl;
             return false;

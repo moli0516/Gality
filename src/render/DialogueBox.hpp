@@ -517,7 +517,8 @@ public:
     // ========================================================================
     // 套用主題
     // ========================================================================
-    void applyTheme(const DialogueBoxStyle& st, const DialogueButtonsStyle& btnStyle) {
+    void applyTheme(const DialogueBoxStyle& st, const DialogueButtonsStyle& btnStyle,
+                    bool applyOverrides = true) {
         style = st;
         buttonsStyle = btnStyle;
         buttonsEnabled = btnStyle.enabled;
@@ -586,7 +587,9 @@ public:
         nameText.setPosition(sf::Vector2f(style.nameBoxPosX + 15.f, style.nameBoxPosY + 8.f));
 
         buildFunctionButtons();
-        applyConfigOverrides();
+        if (applyOverrides) {
+            applyConfigOverrides();
+        }
     }
 
     void applyConfigOverrides() {

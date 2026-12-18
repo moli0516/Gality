@@ -1,0 +1,628 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+// ============================================================================
+// ThemeDocument — raw ui_theme.json document with typed accessors, undo/redo,
+// validation and atomic saving. Edits mutate the ordered JSON tree directly so
+// unknown keys, key order and untouched values are preserved.
+// ============================================================================
+class ThemeDocument {
+public:
+    using Json = nlohmann::ordered_json;
+
+    struct ValidationError {
+        std::string path;
+        std::string message;
+    };
+
+private:
+    Json root = Json::object();
+    Json savedRoot = Json::object();
+    std::string path = "assets/config/ui_theme.json";
+
+    std::deque<Json> undoStack;
+    std::deque<Json> redoStack;
+    static constexpr std::size_t kMaxHistory = 100;
+
+    static std::vector<std::string> splitPath(const std::string& p) {
+        std::vector<std::string> parts;
+        std::string current;
+        for (char c : p) {
+            if (c == '.') {
+                if (!current.empty()) {
+                    parts.push_back(current);
+                    current.clear();
+                }
+            } else {
+                current.push_back(c);
+            }
+        }
+        if (!current.empty()) parts.push_back(current);
+        return parts;
+    }
+
+    static const Json* findConst(const Json& node, const std::string& p) {
+        const Json* cur = &node;
+        for (const auto& key : splitPath(p)) {
+            if (!cur->is_object()) return nullptr;
+            auto it = cur->find(key);
+            if (it == cur->end()) return nullptr;
+            cur = &(*it);
+        }
+        return cur;
+    }
+
+    Json& ensureParent(const std::string& p) {
+        const auto parts = splitPath(p);
+        if (parts.empty()) return root;
+        if (!root.is_object()) root = Json::object();
+        Json* cur = &root;
+        for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+            if (!cur->contains(parts[i]) || !(*cur)[parts[i]].is_object()) {
+                (*cur)[parts[i]] = Json::object();
+            }
+            cur = &(*cur)[parts[i]];
+        }
+        return *cur;
+    }
+
+    static bool isColorKey(const std::string& key) {
+        static const std::string suffix = "Color";
+        return key.size() >= suffix.size() &&
+               key.compare(key.size() - suffix.size(), suffix.size(), suffix) == 0;
+    }
+
+    static bool isPositiveSizeKey(const std::string& key) {
+        static const char* keys[] = {
+            "width", "height", "heightWithSubtitle",
+            "nameBoxWidth", "nameBoxHeight",
+            "buttonWidth", "buttonHeight",
+            "fontSize", "nameFontSize", "dialogueFontSize",
+            "titleFontSize", "subtitleFontSize",
+            "lineWidth", "lineHeight", "accentWidth",
+            "slideDuration", "infoDuration", "chapterDuration", "skipInterval"
+        };
+        for (const char* k : keys) {
+            if (key == k) return true;
+        }
+        return false;
+    }
+
+    static bool isNonNegativeKey(const std::string& key) {
+        static const char* keys[] = {
+            "padding", "marginX", "marginY",
+            "left", "right", "top", "bottom"
+        };
+        for (const char* k : keys) {
+            if (key == k) return true;
+        }
+        return false;
+    }
+
+    static bool isTexturePathUnderAssets(const std::string& texturePath) {
+        if (texturePath.empty()) return false;
+        std::string normalized = texturePath;
+        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+        if (normalized.rfind("assets/", 0) != 0) return false;
+        if (normalized.find("..") != std::string::npos) return false;
+        std::error_code ec;
+        return std::filesystem::exists(std::filesystem::path(normalized), ec);
+    }
+
+    void validateValue(const Json& value, const std::string& key,
+                       const std::string& pathStr,
+                       std::vector<ValidationError>& errors) const {
+        if (!pathStr.empty() && isColorKey(key)) {
+            if (!value.is_array() || (value.size() != 3 && value.size() != 4)) {
+                errors.push_back({pathStr, "color must be an array of 3 or 4 integers"});
+            } else {
+                for (std::size_t i = 0; i < value.size(); ++i) {
+                    const auto& component = value[i];
+                    if (!component.is_number_integer()) {
+                        errors.push_back({pathStr, "color components must be integers 0-255"});
+                        break;
+                    }
+                    int c = component.get<int>();
+                    if (c < 0 || c > 255) {
+                        errors.push_back({pathStr, "color components must be between 0 and 255"});
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+
+        if (!pathStr.empty() && isPositiveSizeKey(key)) {
+            if (!value.is_number()) {
+                errors.push_back({pathStr, "must be a number greater than 0"});
+            } else if (value.get<double>() <= 0.0) {
+                errors.push_back({pathStr, "must be greater than 0"});
+            }
+            return;
+        }
+
+        if (!pathStr.empty() && isNonNegativeKey(key)) {
+            if (!value.is_number()) {
+                errors.push_back({pathStr, "must be a number greater than or equal to 0"});
+            } else if (value.get<double>() < 0.0) {
+                errors.push_back({pathStr, "must be greater than or equal to 0"});
+            }
+        }
+
+        if (value.is_object()) {
+            const bool hasTexture = value.contains("texturePath");
+            if (hasTexture) {
+                const auto& tp = value["texturePath"];
+                if (!tp.is_string()) {
+                    errors.push_back({pathStr + ".texturePath", "must be a string"});
+                } else {
+                    const std::string texturePath = tp.get<std::string>();
+                    if (value.value("enabled", false) && texturePath.empty()) {
+                        errors.push_back({pathStr + ".texturePath", "enabled image requires a texturePath"});
+                    }
+                    if (!texturePath.empty() && !isTexturePathUnderAssets(texturePath)) {
+                        errors.push_back({pathStr + ".texturePath",
+                                          "texturePath must exist under assets/ (" + texturePath + ")"});
+                    }
+                }
+                for (const char* marginKey : {"left", "right", "top", "bottom"}) {
+                    if (!value.contains(marginKey)) continue;
+                    const auto& m = value[marginKey];
+                    if (!m.is_number()) {
+                        errors.push_back({pathStr + "." + marginKey, "margin must be a number"});
+                    } else if (m.get<double>() < 0.0) {
+                        errors.push_back({pathStr + "." + marginKey, "margin must be >= 0"});
+                    }
+                }
+                if (value.contains("enabled") && !value["enabled"].is_boolean()) {
+                    errors.push_back({pathStr + ".enabled", "must be a boolean"});
+                }
+            }
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                const std::string childPath = pathStr.empty() ? it.key() : pathStr + "." + it.key();
+                validateValue(it.value(), it.key(), childPath, errors);
+            }
+            return;
+        }
+
+        if (value.is_array()) {
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                const std::string childPath = pathStr + "[" + std::to_string(i) + "]";
+                validateValue(value[i], key, childPath, errors);
+            }
+            if (key == "buttons") {
+                for (std::size_t i = 0; i < value.size(); ++i) {
+                    const auto& btn = value[i];
+                    const std::string bp = pathStr + "[" + std::to_string(i) + "]";
+                    if (!btn.is_object()) {
+                        errors.push_back({bp, "button entry must be an object"});
+                        continue;
+                    }
+                    if (!btn.contains("id") || !btn["id"].is_string() || btn["id"].get<std::string>().empty()) {
+                        errors.push_back({bp + ".id", "button id must be a non-empty string"});
+                    }
+                    if (!btn.contains("text") || !btn["text"].is_string()) {
+                        errors.push_back({bp + ".text", "button text must be a string"});
+                    }
+                    if (btn.contains("enabled") && !btn["enabled"].is_boolean()) {
+                        errors.push_back({bp + ".enabled", "button enabled must be a boolean"});
+                    }
+                }
+            }
+        }
+    }
+
+    static void writeSpaces(std::ostream& out, int count) {
+        for (int i = 0; i < count; ++i) out.put(' ');
+    }
+
+    static bool allScalar(const Json& arr) {
+        for (const auto& v : arr) {
+            if (v.is_object() || v.is_array()) return false;
+        }
+        return true;
+    }
+
+    static bool compactObject(const Json& obj) {
+        for (auto it = obj.begin(); it != obj.end(); ++it) {
+            if (it.value().is_object() || it.value().is_array()) return false;
+        }
+        return true;
+    }
+
+    static void writeValue(std::ostream& out, const Json& value, int indent, bool insideArray) {
+        if (value.is_object()) {
+            if (value.empty()) {
+                out << "{}";
+                return;
+            }
+            if (insideArray && compactObject(value)) {
+                out << "{ ";
+                bool first = true;
+                for (auto it = value.begin(); it != value.end(); ++it) {
+                    if (!first) out << ", ";
+                    first = false;
+                    out << Json(it.key()).dump() << ": " << it.value().dump();
+                }
+                out << " }";
+                return;
+            }
+            out << "{\n";
+            bool first = true;
+            for (auto it = value.begin(); it != value.end(); ++it) {
+                if (!first) out << ",\n";
+                first = false;
+                writeSpaces(out, indent + 4);
+                out << Json(it.key()).dump() << ": ";
+                writeValue(out, it.value(), indent + 4, false);
+            }
+            out << "\n";
+            writeSpaces(out, indent);
+            out << "}";
+            return;
+        }
+        if (value.is_array()) {
+            if (value.empty()) {
+                out << "[]";
+                return;
+            }
+            if (allScalar(value)) {
+                out << "[";
+                for (std::size_t i = 0; i < value.size(); ++i) {
+                    if (i > 0) out << ", ";
+                    out << value[i].dump();
+                }
+                out << "]";
+                return;
+            }
+            out << "[\n";
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                if (i > 0) out << ",\n";
+                writeSpaces(out, indent + 4);
+                writeValue(out, value[i], indent + 4, true);
+            }
+            out << "\n";
+            writeSpaces(out, indent);
+            out << "]";
+            return;
+        }
+        out << value.dump();
+    }
+
+public:
+    ThemeDocument() = default;
+
+    const std::string& filePath() const { return path; }
+    void setFilePath(const std::string& p) { path = p; }
+
+    const Json& data() const { return root; }
+    Json& mutableData() { return root; }
+
+    bool loadFromFile(const std::string& filePath, std::string* error = nullptr) {
+        std::ifstream file(filePath, std::ios::binary);
+        if (!file.is_open()) {
+            if (error) *error = "Failed to open: " + filePath;
+            return false;
+        }
+        std::stringstream ss;
+        ss << file.rdbuf();
+        path = filePath;
+        return loadFromString(ss.str(), error);
+    }
+
+    bool loadFromString(const std::string& text, std::string* error = nullptr) {
+        try {
+            Json parsed = Json::parse(text);
+            if (!parsed.is_object()) {
+                if (error) *error = "ui_theme root must be a JSON object";
+                return false;
+            }
+            root = std::move(parsed);
+            savedRoot = root;
+            undoStack.clear();
+            redoStack.clear();
+            return true;
+        } catch (const std::exception& e) {
+            if (error) *error = e.what();
+            return false;
+        }
+    }
+
+    bool dirty() const { return root != savedRoot; }
+    void markSaved() { savedRoot = root; }
+
+    void revertToSaved() {
+        root = savedRoot;
+        undoStack.clear();
+        redoStack.clear();
+    }
+
+    void pushUndo() {
+        if (!undoStack.empty() && undoStack.back() == root) return;
+        undoStack.push_back(root);
+        if (undoStack.size() > kMaxHistory) undoStack.pop_front();
+        redoStack.clear();
+    }
+
+    bool undo() {
+        if (undoStack.empty()) return false;
+        redoStack.push_back(root);
+        if (redoStack.size() > kMaxHistory) redoStack.pop_front();
+        root = std::move(undoStack.back());
+        undoStack.pop_back();
+        return true;
+    }
+
+    bool redo() {
+        if (redoStack.empty()) return false;
+        undoStack.push_back(root);
+        if (undoStack.size() > kMaxHistory) undoStack.pop_front();
+        root = std::move(redoStack.back());
+        redoStack.pop_back();
+        return true;
+    }
+
+    bool canUndo() const { return !undoStack.empty(); }
+    bool canRedo() const { return !redoStack.empty(); }
+    std::size_t undoCount() const { return undoStack.size(); }
+    std::size_t redoCount() const { return redoStack.size(); }
+
+    bool has(const std::string& p) const {
+        return findConst(root, p) != nullptr;
+    }
+
+    double getNumber(const std::string& p, double def = 0.0) const {
+        const Json* v = findConst(root, p);
+        if (!v || !v->is_number()) return def;
+        return v->get<double>();
+    }
+
+    int getInt(const std::string& p, int def = 0) const {
+        const Json* v = findConst(root, p);
+        if (!v || !v->is_number()) return def;
+        return static_cast<int>(std::llround(v->get<double>()));
+    }
+
+    bool getBool(const std::string& p, bool def = false) const {
+        const Json* v = findConst(root, p);
+        if (!v || !v->is_boolean()) return def;
+        return v->get<bool>();
+    }
+
+    std::string getString(const std::string& p, const std::string& def = "") const {
+        const Json* v = findConst(root, p);
+        if (!v || !v->is_string()) return def;
+        return v->get<std::string>();
+    }
+
+    std::array<int, 4> getColor(const std::string& p,
+                                std::array<int, 4> def = {255, 255, 255, 255}) const {
+        const Json* v = findConst(root, p);
+        if (!v || !v->is_array() || v->size() < 3) return def;
+        std::array<int, 4> c = {0, 0, 0, 255};
+        for (std::size_t i = 0; i < v->size() && i < 4; ++i) {
+            if ((*v)[i].is_number()) {
+                c[i] = std::clamp(static_cast<int>(std::llround((*v)[i].get<double>())), 0, 255);
+            }
+        }
+        return c;
+    }
+
+    void setNumber(const std::string& p, double value, bool recordUndo = true) {
+        if (recordUndo) pushUndo();
+        Json& parent = ensureParent(p);
+        const auto parts = splitPath(p);
+        parent[parts.back()] = value;
+    }
+
+    void setFloat(const std::string& p, float value, bool recordUndo = true) {
+        setNumber(p, static_cast<double>(value), recordUndo);
+    }
+
+    void setInt(const std::string& p, int value, bool recordUndo = true) {
+        if (recordUndo) pushUndo();
+        Json& parent = ensureParent(p);
+        const auto parts = splitPath(p);
+        parent[parts.back()] = value;
+    }
+
+    void setBool(const std::string& p, bool value, bool recordUndo = true) {
+        if (recordUndo) pushUndo();
+        Json& parent = ensureParent(p);
+        const auto parts = splitPath(p);
+        parent[parts.back()] = value;
+    }
+
+    void setString(const std::string& p, const std::string& value, bool recordUndo = true) {
+        if (recordUndo) pushUndo();
+        Json& parent = ensureParent(p);
+        const auto parts = splitPath(p);
+        parent[parts.back()] = value;
+    }
+
+    void setColor(const std::string& p, const std::array<int, 4>& c, bool recordUndo = true) {
+        if (recordUndo) pushUndo();
+        Json& parent = ensureParent(p);
+        const auto parts = splitPath(p);
+        Json arr = Json::array();
+        arr.push_back(std::clamp(c[0], 0, 255));
+        arr.push_back(std::clamp(c[1], 0, 255));
+        arr.push_back(std::clamp(c[2], 0, 255));
+        arr.push_back(std::clamp(c[3], 0, 255));
+        parent[parts.back()] = std::move(arr);
+    }
+
+    void eraseKey(const std::string& p, bool recordUndo = true) {
+        if (recordUndo) pushUndo();
+        Json& parent = ensureParent(p);
+        const auto parts = splitPath(p);
+        if (parent.is_object()) parent.erase(parts.back());
+    }
+
+    std::vector<ValidationError> validate() const {
+        std::vector<ValidationError> errors;
+        if (!root.is_object()) {
+            errors.push_back({"", "root must be a JSON object"});
+            return errors;
+        }
+        for (const char* section : {"fonts", "dialogueBox", "characterScaling",
+                                    "dialogueButtons", "choiceUI", "notification"}) {
+            if (root.contains(section) && !root[section].is_object()) {
+                errors.push_back({section, "section must be a JSON object"});
+            }
+        }
+        if (root.contains("dialogueButtons") && root["dialogueButtons"].is_object() &&
+            root["dialogueButtons"].contains("buttons") &&
+            !root["dialogueButtons"]["buttons"].is_array()) {
+            errors.push_back({"dialogueButtons.buttons", "must be an array"});
+        }
+        for (auto it = root.begin(); it != root.end(); ++it) {
+            validateValue(it.value(), it.key(), it.key(), errors);
+        }
+        if (root.contains("characterScaling") && root["characterScaling"].is_object()) {
+            const auto& cs = root["characterScaling"];
+            for (const char* key : {"single", "double", "triple"}) {
+                if (cs.contains(key)) {
+                    const auto& v = cs[key];
+                    if (!v.is_number() || v.get<double>() <= 0.0) {
+                        errors.push_back({std::string("characterScaling.") + key,
+                                          "must be a number greater than 0"});
+                    }
+                }
+            }
+        }
+        if (root.contains("notification") && root["notification"].is_object()) {
+            const auto& n = root["notification"];
+            if (n.contains("maxActive")) {
+                const auto& v = n["maxActive"];
+                if (!v.is_number_integer() || v.get<int>() <= 0) {
+                    errors.push_back({"notification.maxActive",
+                                      "must be an integer greater than 0"});
+                }
+            }
+            if (n.contains("enabled") && !n["enabled"].is_boolean()) {
+                errors.push_back({"notification.enabled", "must be a boolean"});
+            }
+        }
+        return errors;
+    }
+
+    static std::string formatValidationErrors(const std::vector<ValidationError>& errors) {
+        std::ostringstream ss;
+        for (std::size_t i = 0; i < errors.size(); ++i) {
+            if (i > 0) ss << "; ";
+            ss << errors[i].path << ": " << errors[i].message;
+        }
+        return ss.str();
+    }
+
+    std::string prettyString() const {
+        std::ostringstream out;
+        writeValue(out, root, 0, false);
+        out << '\n';
+        return out.str();
+    }
+
+    std::string compactString() const {
+        return root.dump();
+    }
+
+    bool save(std::string* error = nullptr, bool writeBackup = true) {
+        const auto errors = validate();
+        if (!errors.empty()) {
+            if (error) *error = formatValidationErrors(errors);
+            return false;
+        }
+        return saveToFile(path, error, writeBackup);
+    }
+
+    bool saveToFile(const std::string& targetPath, std::string* error = nullptr,
+                    bool writeBackup = true) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+
+        fs::path target(targetPath);
+        if (target.has_parent_path()) {
+            fs::create_directories(target.parent_path(), ec);
+            if (ec) {
+                if (error) *error = "Failed to create directory: " + ec.message();
+                return false;
+            }
+        }
+
+        if (writeBackup && fs::exists(target, ec)) {
+            fs::path backup = target;
+            backup += ".bak";
+            fs::copy_file(target, backup, fs::copy_options::overwrite_existing, ec);
+            if (ec) {
+                if (error) *error = "Failed to create backup: " + ec.message();
+                return false;
+            }
+        }
+
+        const std::string payload = prettyString();
+        fs::path temp = target;
+        temp += ".tmp";
+
+        {
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            if (!out.is_open()) {
+                if (error) *error = "Failed to open temporary file for writing: " + temp.string();
+                return false;
+            }
+            out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+            out.flush();
+            if (!out.good()) {
+                if (error) *error = "Failed to write temporary file: " + temp.string();
+                out.close();
+                fs::remove(temp, ec);
+                return false;
+            }
+        }
+
+#ifdef _WIN32
+        const std::wstring wtemp = temp.wstring();
+        const std::wstring wtarget = target.wstring();
+        if (!MoveFileExW(wtemp.c_str(), wtarget.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            if (error) *error = "Failed to replace target file atomically";
+            std::error_code removeEc;
+            fs::remove(temp, removeEc);
+            return false;
+        }
+#else
+        fs::rename(temp, target, ec);
+        if (ec) {
+            if (error) *error = "Failed to replace target file atomically: " + ec.message();
+            std::error_code removeEc;
+            fs::remove(temp, removeEc);
+            return false;
+        }
+#endif
+
+        savedRoot = root;
+        return true;
+    }
+};
