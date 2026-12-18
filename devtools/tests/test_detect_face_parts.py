@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = ROOT / "devtools" / "scripts"
@@ -333,6 +336,10 @@ class DetectFacePartsGeometryTests(unittest.TestCase):
         self.assertEqual(document["include_brows"], False)
         self.assertIn("means image-left", document["eyes"]["naming"])
         self.assertEqual(document["low_confidence"], [])
+        self.assertIs(document["usable_for_parts"], True)
+        self.assertIsInstance(document["notes"], list)
+        self.assertTrue(any("drawing references only" in note for note in document["notes"]))
+        self.assertTrue(any("passed the landmark confidence threshold" in note for note in document["notes"]))
         self.assertEqual(document["eyes"]["quality"], "ok")
         self.assertEqual(document["eyes"]["eye_left"]["quality"], "ok")
         self.assertEqual(document["eyes"]["eye_right"]["quality"], "ok")
@@ -408,6 +415,119 @@ class DetectFacePartsGeometryTests(unittest.TestCase):
         self.assertIn("right_eye_top_1", document["eyes"]["eye_right"]["quality_reason"])
         self.assertIn("mouth_outline_1", document["mouth"]["quality_reason"])
         self.assertEqual(document["eyes"]["quality"], "review")
+        self.assertIs(document["usable_for_parts"], False)
+        self.assertIsInstance(document["notes"], list)
+        self.assertTrue(any("Regions marked review:" in note for note in document["notes"]))
+        self.assertTrue(any("usable_for_parts is false" in note for note in document["notes"]))
+        self.assertEqual(
+            dfp.region_quality_map(document),
+            {
+                "eye_left": "review",
+                "eye_right": "review",
+                "mouth": "review",
+                "mouth_open": "review",
+            },
+        )
+        self.assertEqual(
+            dfp.collect_review_regions(dfp.region_quality_map(document)),
+            ["eye_left", "eye_right", "mouth", "mouth_open"],
+        )
+        self.assertEqual(
+            dfp.collect_review_regions({
+                "eye_left": "ok",
+                "eye_right": "review",
+                "mouth": "ok",
+                "mouth_open": "ok",
+            }),
+            ["eye_right"],
+        )
+        self.assertEqual(dfp.collect_review_regions({}), [])
+
+    def _run_tool_with_fake_detection(self, landmarks, extra_args):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            input_path = Path(tmp) / "input.png"
+            Image.new("RGBA", (400, 400), (255, 255, 255, 255)).save(input_path)
+            out_dir = Path(tmp) / "out"
+            argv = [
+                str(input_path),
+                "--out-dir",
+                str(out_dir),
+                "--padding",
+                "4",
+                "--device",
+                "cpu",
+                *extra_args,
+            ]
+            fake_versions = {
+                "anime_face_detector": "0.1.0",
+                "torch": "test",
+                "pillow": "test",
+                "python": "test",
+            }
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with mock.patch.object(
+                dfp,
+                "detect_face",
+                return_value=(0.9, landmarks, [70.0, 140.0, 250.0, 300.0]),
+            ), mock.patch.object(
+                dfp, "collect_versions", return_value=fake_versions
+            ), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                exit_code = dfp.main(argv)
+            document = None
+            files = []
+            if (out_dir / "parts.json").is_file():
+                document = json.loads((out_dir / "parts.json").read_text(encoding="utf-8"))
+                files = sorted(path.name for path in out_dir.iterdir())
+            return exit_code, stdout.getvalue(), stderr.getvalue(), document, files
+
+    def test_strict_mode_exit_codes_without_ml_dependencies(self):
+        low_landmarks = synthetic_landmarks_with_low_scores()
+        exit_code, _, stderr, document, files = self._run_tool_with_fake_detection(
+            low_landmarks, ["--strict"]
+        )
+        self.assertEqual(exit_code, 2)
+        self.assertIn("STRICT: quality review for region(s):", stderr)
+        for region in ("eye_left", "eye_right", "mouth", "mouth_open"):
+            self.assertIn(region, stderr)
+        self.assertIn("usable_for_parts is false", stderr)
+        self.assertIsNotNone(document)
+        self.assertIs(document["usable_for_parts"], False)
+        self.assertIn("parts.json", files)
+        self.assertIn("eyes_mask.png", files)
+        self.assertIn("overlay.png", files)
+
+        exit_code, _, stderr, document, files = self._run_tool_with_fake_detection(
+            low_landmarks, []
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertNotIn("STRICT:", stderr)
+        self.assertIn("WARNING: low-confidence", stderr)
+        self.assertIsNotNone(document)
+        self.assertIs(document["usable_for_parts"], False)
+        self.assertIn("parts.json", files)
+
+        exit_code, _, stderr, document, _ = self._run_tool_with_fake_detection(
+            synthetic_landmarks(), ["--strict"]
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertNotIn("STRICT:", stderr)
+        self.assertIsNotNone(document)
+        self.assertIs(document["usable_for_parts"], True)
+
+    def test_strict_mode_lists_only_reviewed_regions(self):
+        landmarks = synthetic_landmarks()
+        landmarks[25] = (landmarks[25][0], landmarks[25][1], 0.1)
+        exit_code, _, stderr, document, _ = self._run_tool_with_fake_detection(
+            landmarks, ["--strict"]
+        )
+        self.assertEqual(exit_code, 2)
+        self.assertIn("quality review for region(s): mouth, mouth_open", stderr)
+        self.assertNotIn("eye_left", stderr)
+        self.assertIsNotNone(document)
+        self.assertIs(document["usable_for_parts"], False)
 
     def test_cli_parse_args_new_options(self):
         args = dfp.parse_args([
@@ -476,6 +596,7 @@ class DetectFacePartsSmokeTests(unittest.TestCase):
                     "6",
                     "--min-landmark-score",
                     "0.3",
+                    "--strict",
                     "--device",
                     env["GALITY_FACE_DEVICE"],
                 ],
@@ -510,6 +631,9 @@ class DetectFacePartsSmokeTests(unittest.TestCase):
             self.assertEqual(document["eyes"]["eye_left"]["quality"], "ok")
             self.assertEqual(document["eyes"]["eye_right"]["quality"], "ok")
             self.assertEqual(document["mouth"]["quality"], "ok")
+            self.assertIs(document["usable_for_parts"], True)
+            self.assertIsInstance(document["notes"], list)
+            self.assertTrue(any("quality 'ok' only means" in note for note in document["notes"]))
             self.assertEqual(document["mouth_open"]["mask_bbox_xywh"][2] > 0, True)
             for region in (
                 document["eyes"]["eye_left"],
