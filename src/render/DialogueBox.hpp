@@ -69,6 +69,8 @@ private:
     NineSliceSprite nameBoxNineSlice;
     std::shared_ptr<sf::Texture> boxTexture;
     std::shared_ptr<sf::Texture> nameBoxTexture;
+    std::shared_ptr<sf::Texture> buttonNormalTexture;
+    std::shared_ptr<sf::Texture> buttonHoverTexture;
 
     std::vector<std::uint8_t> soundDataBuffer;
 
@@ -92,6 +94,8 @@ private:
     struct FunctionButton {
         sf::RectangleShape shape;
         std::unique_ptr<sf::Text> text;
+        NineSliceSprite normalNine;
+        NineSliceSprite hoverNine;
         std::string id;
         ButtonAction action = ButtonAction::None;
         bool isHovered = false;
@@ -477,6 +481,43 @@ private:
                 startY + (buttonsStyle.buttonHeight - tb.size.y) * 0.5f - 4.0f
             ));
 
+            if (buttonsStyle.normalImage.enabled && buttonNormalTexture) {
+                btn.normalNine.setTexture(
+                    buttonNormalTexture,
+                    buttonsStyle.normalImage.left,
+                    buttonsStyle.normalImage.right,
+                    buttonsStyle.normalImage.top,
+                    buttonsStyle.normalImage.bottom,
+                    buttonsStyle.normalImage.texturePath
+                );
+                btn.normalNine.setOptions(
+                    buttonsStyle.normalImage.edgeMode,
+                    buttonsStyle.normalImage.centerMode,
+                    buttonsStyle.normalImage.pixelSnap,
+                    buttonsStyle.normalImage.pixelScale
+                );
+                btn.normalNine.setSize(buttonsStyle.buttonWidth, buttonsStyle.buttonHeight);
+                btn.normalNine.setPosition(startX, startY);
+            }
+            if (buttonsStyle.hoverImage.enabled && buttonHoverTexture) {
+                btn.hoverNine.setTexture(
+                    buttonHoverTexture,
+                    buttonsStyle.hoverImage.left,
+                    buttonsStyle.hoverImage.right,
+                    buttonsStyle.hoverImage.top,
+                    buttonsStyle.hoverImage.bottom,
+                    buttonsStyle.hoverImage.texturePath
+                );
+                btn.hoverNine.setOptions(
+                    buttonsStyle.hoverImage.edgeMode,
+                    buttonsStyle.hoverImage.centerMode,
+                    buttonsStyle.hoverImage.pixelSnap,
+                    buttonsStyle.hoverImage.pixelScale
+                );
+                btn.hoverNine.setSize(buttonsStyle.buttonWidth, buttonsStyle.buttonHeight);
+                btn.hoverNine.setPosition(startX, startY);
+            }
+
             functionButtons.push_back(std::move(btn));
             startX += buttonsStyle.buttonWidth + buttonsStyle.spacing;
         }
@@ -742,6 +783,15 @@ public:
         nameText.setCharacterSize(style.nameFontSize);
         nameText.setFillColor(style.nameBoxText.color);
         layoutNameText();
+
+        buttonNormalTexture.reset();
+        buttonHoverTexture.reset();
+        if (buttonsStyle.normalImage.enabled && !buttonsStyle.normalImage.texturePath.empty()) {
+            buttonNormalTexture = loadTexture(buttonsStyle.normalImage.texturePath);
+        }
+        if (buttonsStyle.hoverImage.enabled && !buttonsStyle.hoverImage.texturePath.empty()) {
+            buttonHoverTexture = loadTexture(buttonsStyle.hoverImage.texturePath);
+        }
 
         buildFunctionButtons();
         if (applyOverrides) {
@@ -1303,7 +1353,17 @@ public:
                 btn.shape.setOutlineColor(buttonsStyle.outlineColor);
             }
 
-            target.draw(btn.shape);
+            const bool hoverImageReady = buttonsStyle.hoverImage.enabled &&
+                                         btn.hoverNine.isInitialized();
+            const bool normalImageReady = buttonsStyle.normalImage.enabled &&
+                                          btn.normalNine.isInitialized();
+            if ((btn.isHovered || btn.isActive) && hoverImageReady) {
+                btn.hoverNine.draw(target);
+            } else if (normalImageReady) {
+                btn.normalNine.draw(target);
+            } else {
+                target.draw(btn.shape);
+            }
             if (btn.text) target.draw(*btn.text);
         }
     }

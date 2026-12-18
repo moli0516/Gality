@@ -52,6 +52,9 @@ struct DialogueButtonsStyle {
     sf::Color hoverOutlineColor{140, 180, 255, 255};
     sf::Color textColor{220, 225, 235, 255};
 
+    NineSliceConfig normalImage;
+    NineSliceConfig hoverImage;
+
     std::vector<DialogueButtonConfig> buttons;
 };
 
@@ -620,6 +623,15 @@ private:
         if (db.contains("outlineColor"))      dialogueButtonsStyle.outlineColor = parseColor(db["outlineColor"]);
         if (db.contains("hoverOutlineColor")) dialogueButtonsStyle.hoverOutlineColor = parseColor(db["hoverOutlineColor"]);
         if (db.contains("textColor"))         dialogueButtonsStyle.textColor = parseColor(db["textColor"]);
+
+        if (db.contains("normalImage")) {
+            dialogueButtonsStyle.normalImage = parseNineSlice(
+                db["normalImage"], dialogueButtonsStyle.normalImage);
+        }
+        if (db.contains("hoverImage")) {
+            dialogueButtonsStyle.hoverImage = parseNineSlice(
+                db["hoverImage"], dialogueButtonsStyle.hoverImage);
+        }
 
         if (db.contains("buttons") && db["buttons"].is_array()) {
             dialogueButtonsStyle.buttons.clear();

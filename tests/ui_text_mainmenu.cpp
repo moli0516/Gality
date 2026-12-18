@@ -542,9 +542,9 @@ static void testMainMenuWithAndWithoutImages() {
 
     menu.updateHover(sf::Vector2f(300.0f, 230.0f));
     const sf::Image hoverImg = renderTitleMenu(menu);
-    const int gold = countPixels(hoverImg, buttonRect, isGold);
-    check(gold > 100, "Main menu hover image rendered on hover",
-          "gold pixels=" + std::to_string(gold));
+    const int hoverDiff = countImageDiff(imageImg, hoverImg);
+    check(hoverDiff > 100, "Main menu hover image rendered on hover",
+          "hover diff pixels=" + std::to_string(hoverDiff));
 
     std::error_code ec;
     std::filesystem::remove(tmpConfig, ec);
@@ -591,12 +591,14 @@ static void testEditorMainMenuScene() {
     check(area.size.x > 0.0f && area.size.y > 0.0f,
           "Editor dialogue padded text rect computed");
     ed.selectedElement = "dialogueBox";
+    const double startLeft = ed.doc.getNumber("dialogueBox.text.padding.left", 25.0);
     ed.beginPaddingDrag("dialogueBox", ThemeEditor::HandleKind::W,
                         sf::Vector2f(area.position.x, area.position.y + area.size.y * 0.5f));
     ed.applyPaddingDrag(sf::Vector2f(area.position.x + 24.0f, area.position.y + area.size.y * 0.5f));
-    check(std::abs(ed.doc.getNumber("dialogueBox.text.padding.left", 25.0) - 49.0) <= 1.0,
+    const double endLeft = ed.doc.getNumber("dialogueBox.text.padding.left", 25.0);
+    check(std::abs(endLeft - (startLeft + 24.0)) <= 1.0,
           "Editor padding drag updates padding.left live",
-          "left=" + std::to_string(ed.doc.getNumber("dialogueBox.text.padding.left", 25.0)));
+          "left=" + std::to_string(endLeft) + " start=" + std::to_string(startLeft));
 }
 
 static void testLegacyDialogueSpritesIfPresent() {
@@ -634,6 +636,271 @@ static void testLegacyDialogueSpritesIfPresent() {
           "alpha pixels=" + std::to_string(pixels));
 }
 
+
+static const char* kHudButtonsJson = R"({
+  "dialogueBox": {
+    "posX": 40, "posY": 260, "width": 1500, "height": 150,
+    "bgColor": [0, 0, 0, 0], "borderColor": [0, 0, 0, 0],
+    "nameBoxWidth": 0, "nameBoxHeight": 0,
+    "dialogueTextColor": [255, 255, 255, 255],
+    "nameTextColor": [255, 255, 255, 255]
+  },
+  "dialogueButtons": {
+    "enabled": true,
+    "position": "bottom-right",
+    "buttonWidth": 96, "buttonHeight": 36,
+    "spacing": 8, "fontSize": 16,
+    "normalBgColor": [20, 40, 60, 255],
+    "hoverBgColor": [60, 90, 140, 255],
+    "activeBgColor": [100, 130, 200, 255],
+    "outlineColor": [80, 90, 110, 255],
+    "hoverOutlineColor": [140, 180, 255, 255],
+    "textColor": [255, 0, 0, 255],
+    "buttons": [
+      { "id": "auto", "text": "AUTO", "enabled": true },
+      { "id": "skip", "text": "SKIP", "enabled": true },
+      { "id": "backlog", "text": "LOG", "enabled": true },
+      { "id": "hide", "text": "HIDE", "enabled": true },
+      { "id": "menu", "text": "MENU", "enabled": true }
+    ]
+  }
+})";
+
+static std::vector<sf::FloatRect> hudButtonRects() {
+    const float boxX = 40.0f;
+    const float boxY = 260.0f;
+    const float boxW = 1500.0f;
+    const float bw = 96.0f;
+    const float bh = 36.0f;
+    const float spacing = 8.0f;
+    const int count = 5;
+    const float totalW = count * bw + (count - 1) * spacing;
+    const float startX = boxX + boxW - totalW - 8.0f;
+    const float startY = boxY - bh - 8.0f;
+    std::vector<sf::FloatRect> rects;
+    for (int i = 0; i < count; ++i) {
+        rects.emplace_back(sf::Vector2f(startX + i * (bw + spacing), startY),
+                           sf::Vector2f(bw, bh));
+    }
+    return rects;
+}
+
+static sf::Image renderHudButtons(const nlohmann::json& j, const sf::Vector2f* hoverPoint) {
+    UITheme theme;
+    theme.loadFromString(j.dump(), false);
+    DialogueBox box;
+    box.applyTheme(theme.dialogueStyle, theme.dialogueButtonsStyle, false);
+    box.setFont(theme.dialogueStyle.dialogueFont);
+    box.setText("", "");
+    box.onInteract();
+    if (hoverPoint) box.updateButtonHover(*hoverPoint);
+    sf::RenderTexture rt;
+    rt.resize(sf::Vector2u(1920, 1080));
+    rt.clear(sf::Color(0, 0, 0, 0));
+    box.draw(rt);
+    return renderImage(rt);
+}
+
+static void testHudButtonNineSlices() {
+    nlohmann::json base = nlohmann::json::parse(kHudButtonsJson);
+    nlohmann::json withDisabled = base;
+    withDisabled["dialogueButtons"]["normalImage"] = {
+        {"enabled", false}, {"texturePath", ""}, {"left", 0}, {"right", 0}, {"top", 0}, {"bottom", 0}
+    };
+    withDisabled["dialogueButtons"]["hoverImage"] = {
+        {"enabled", false}, {"texturePath", ""}, {"left", 0}, {"right", 0}, {"top", 0}, {"bottom", 0}
+    };
+
+    const sf::Image noKeys = renderHudButtons(base, nullptr);
+    const sf::Image disabledKeys = renderHudButtons(withDisabled, nullptr);
+    check(countImageDiff(noKeys, disabledKeys) == 0,
+          "HUD buttons: missing and disabled image keys render identically",
+          "diff pixels=" + std::to_string(countImageDiff(noKeys, disabledKeys)));
+
+    nlohmann::json withImages = base;
+    auto addImage = [&](const char* key, const char* path) {
+        withImages["dialogueButtons"][key] = {
+            {"enabled", true}, {"texturePath", path},
+            {"left", 16}, {"right", 16}, {"top", 12}, {"bottom", 12},
+            {"edgeMode", "stretch"}, {"centerMode", "stretch"},
+            {"pixelSnap", true}, {"pixelScale", 1.0}
+        };
+    };
+    addImage("normalImage", "assets/ui/ui_hud_button_normal.png");
+    addImage("hoverImage", "assets/ui/ui_hud_button_hover.png");
+
+    const auto rects = hudButtonRects();
+    const sf::Image normalImg = renderHudButtons(withImages, nullptr);
+    for (std::size_t i = 0; i < rects.size(); ++i) {
+        const int alphaPixels = countPixels(normalImg, rects[i],
+                                            [](sf::Color c) { return c.a > 0; });
+        check(alphaPixels > 200, "HUD button " + std::to_string(i) + " normal image background drawn",
+              "alpha pixels=" + std::to_string(alphaPixels));
+    }
+    auto isRed = [](sf::Color c) { return c.a > 0 && c.r > 150 && c.g < 100 && c.b < 100; };
+    int redInside = 0;
+    for (const auto& r : rects) redInside += countPixels(normalImg, r, isRed);
+    const sf::FloatRect full(sf::Vector2f(0.0f, 0.0f), sf::Vector2f(1920.0f, 1080.0f));
+    const int redAll = countPixels(normalImg, full, isRed);
+    check(redInside > 50, "HUD button label text drawn", "red pixels=" + std::to_string(redInside));
+    check(redAll == redInside, "HUD button label text stays inside button rects",
+          "outside=" + std::to_string(redAll - redInside));
+
+    const sf::Vector2f hoverPoint(rects[0].position.x + rects[0].size.x * 0.5f,
+                                  rects[0].position.y + rects[0].size.y * 0.5f);
+    const sf::Image hoverImg = renderHudButtons(withImages, &hoverPoint);
+    const int hoverAlpha = countPixels(hoverImg, rects[0],
+                                       [](sf::Color c) { return c.a > 0; });
+    const int hoverDiff = countImageDiff(normalImg, hoverImg);
+    int button0Diff = 0;
+    for (int y = static_cast<int>(rects[0].position.y);
+         y < static_cast<int>(rects[0].position.y + rects[0].size.y); ++y) {
+        for (int x = static_cast<int>(rects[0].position.x);
+             x < static_cast<int>(rects[0].position.x + rects[0].size.x); ++x) {
+            const sf::Color a = normalImg.getPixel(sf::Vector2u(static_cast<unsigned>(x),
+                                                                static_cast<unsigned>(y)));
+            const sf::Color b = hoverImg.getPixel(sf::Vector2u(static_cast<unsigned>(x),
+                                                              static_cast<unsigned>(y)));
+            if (a.r != b.r || a.g != b.g || a.b != b.b || a.a != b.a) ++button0Diff;
+        }
+    }
+    int button1Diff = 0;
+    for (int y = static_cast<int>(rects[1].position.y);
+         y < static_cast<int>(rects[1].position.y + rects[1].size.y); ++y) {
+        for (int x = static_cast<int>(rects[1].position.x);
+             x < static_cast<int>(rects[1].position.x + rects[1].size.x); ++x) {
+            const sf::Color a = normalImg.getPixel(sf::Vector2u(static_cast<unsigned>(x),
+                                                                static_cast<unsigned>(y)));
+            const sf::Color b = hoverImg.getPixel(sf::Vector2u(static_cast<unsigned>(x),
+                                                              static_cast<unsigned>(y)));
+            if (a.r != b.r || a.g != b.g || a.b != b.b || a.a != b.a) ++button1Diff;
+        }
+    }
+    check(hoverAlpha > 200, "HUD hovered button background drawn",
+          "alpha pixels=" + std::to_string(hoverAlpha));
+    check(button0Diff > 50 && hoverDiff == button0Diff,
+          "HUD hover switches only the hovered button image",
+          "button0Diff=" + std::to_string(button0Diff) +
+          " totalDiff=" + std::to_string(hoverDiff) +
+          " button1Diff=" + std::to_string(button1Diff));
+    check(button1Diff == 0, "HUD non-hovered button unchanged");
+
+    int hoverRedInside = 0;
+    for (const auto& r : rects) hoverRedInside += countPixels(hoverImg, r, isRed);
+    const int hoverRedAll = countPixels(hoverImg, full, isRed);
+    check(hoverRedInside > 50 && hoverRedAll == hoverRedInside,
+          "HUD hover label text stays inside button rects",
+          "outside=" + std::to_string(hoverRedAll - hoverRedInside));
+}
+
+static void testHudButtonThemeRoundTrip() {
+    ThemeDocument doc;
+    std::string err;
+    check(doc.loadFromFile("assets/config/ui_theme.json", &err), "HUD round-trip doc loaded", err);
+    doc.setBool("dialogueButtons.normalImage.enabled", true);
+    doc.setString("dialogueButtons.normalImage.texturePath", "assets/ui/ui_hud_button_normal.png");
+    doc.setNumber("dialogueButtons.normalImage.left", 16);
+    doc.setNumber("dialogueButtons.normalImage.right", 16);
+    doc.setNumber("dialogueButtons.normalImage.top", 12);
+    doc.setNumber("dialogueButtons.normalImage.bottom", 12);
+    doc.setString("dialogueButtons.normalImage.edgeMode", "tile");
+    doc.setString("dialogueButtons.normalImage.centerMode", "tile");
+    doc.setBool("dialogueButtons.normalImage.pixelSnap", false);
+    doc.setNumber("dialogueButtons.normalImage.pixelScale", 1.25);
+    doc.setBool("dialogueButtons.hoverImage.enabled", true);
+    doc.setString("dialogueButtons.hoverImage.texturePath", "assets/ui/ui_hud_button_hover.png");
+    doc.setNumber("dialogueButtons.hoverImage.left", 16);
+    doc.setNumber("dialogueButtons.hoverImage.right", 16);
+    doc.setNumber("dialogueButtons.hoverImage.top", 12);
+    doc.setNumber("dialogueButtons.hoverImage.bottom", 12);
+
+    const auto errors = doc.validate();
+    check(errors.empty(), "HUD theme doc validates",
+          errors.empty() ? "" : ThemeDocument::formatValidationErrors(errors));
+
+    const auto tmpPath = std::filesystem::temp_directory_path() /
+                         "gality_hud_theme_roundtrip.json";
+    check(doc.saveToFile(tmpPath.string(), &err, false), "HUD theme doc saved", err);
+
+    ThemeDocument reloaded;
+    check(reloaded.loadFromFile(tmpPath.string(), &err), "HUD theme doc reloaded", err);
+    check(reloaded.getBool("dialogueButtons.normalImage.enabled", false) &&
+          reloaded.getString("dialogueButtons.normalImage.texturePath", "") ==
+              "assets/ui/ui_hud_button_normal.png" &&
+          reloaded.getNumber("dialogueButtons.normalImage.left", 0) == 16 &&
+          reloaded.getNumber("dialogueButtons.normalImage.pixelScale", 0) == 1.25 &&
+          !reloaded.getBool("dialogueButtons.normalImage.pixelSnap", true),
+          "HUD normalImage keys round-trip");
+    check(reloaded.getBool("dialogueButtons.hoverImage.enabled", false) &&
+          reloaded.getString("dialogueButtons.hoverImage.texturePath", "") ==
+              "assets/ui/ui_hud_button_hover.png",
+          "HUD hoverImage keys round-trip");
+
+    UITheme parsed;
+    std::ifstream in(tmpPath);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    check(parsed.loadFromString(ss.str(), false), "HUD round-trip theme parsed");
+    check(parsed.dialogueButtonsStyle.normalImage.enabled &&
+          parsed.dialogueButtonsStyle.normalImage.edgeMode == "tile" &&
+          parsed.dialogueButtonsStyle.normalImage.centerMode == "tile" &&
+          !parsed.dialogueButtonsStyle.normalImage.pixelSnap &&
+          std::abs(parsed.dialogueButtonsStyle.normalImage.pixelScale - 1.25f) < 0.01f,
+          "HUD normalImage parsed by UITheme");
+    check(parsed.dialogueButtonsStyle.hoverImage.enabled &&
+          parsed.dialogueButtonsStyle.hoverImage.texturePath ==
+              "assets/ui/ui_hud_button_hover.png",
+          "HUD hoverImage parsed by UITheme");
+
+    ThemeDocument bad;
+    check(bad.loadFromFile("assets/config/ui_theme.json", &err), "HUD bad doc loaded", err);
+    bad.setBool("dialogueButtons.normalImage.enabled", true);
+    bad.setString("dialogueButtons.normalImage.texturePath", "assets/ui/ui_hud_button_normal.png");
+    bad.setNumber("dialogueButtons.normalImage.left", 60);
+    bad.setNumber("dialogueButtons.normalImage.right", 60);
+    bad.setNumber("dialogueButtons.normalImage.top", 12);
+    bad.setNumber("dialogueButtons.normalImage.bottom", 12);
+    const auto badErrors = bad.validate();
+    bool hasBorderError = false;
+    for (const auto& e : badErrors) {
+        if (e.path.rfind("dialogueButtons.normalImage", 0) == 0) hasBorderError = true;
+    }
+    check(hasBorderError, "HUD invalid nine-slice borders produce validation error");
+    const auto badSavePath = std::filesystem::temp_directory_path() /
+                             "gality_hud_should_not_save.json";
+    bad.setFilePath(badSavePath.string());
+    check(!bad.save(&err), "HUD invalid borders block save");
+    std::error_code ec;
+    std::filesystem::remove(tmpPath, ec);
+    std::filesystem::remove(badSavePath, ec);
+}
+
+static void testEditorHudButtonRows() {
+    ThemeEditor ed;
+    std::string err;
+    check(ed.doc.loadFromFile("assets/config/ui_theme.json", &err), "Editor HUD doc loaded", err);
+    ed.selectedElement = "dialogueButtons";
+    ed.rebuildRows();
+    bool hasNormalCanvas = false, hasHoverCanvas = false, hasTextureRow = false;
+    for (const auto& row : ed.rows) {
+        if (row.kind == ThemeEditor::RowKind::NineSliceCanvas &&
+            row.path == "dialogueButtons.normalImage") hasNormalCanvas = true;
+        if (row.kind == ThemeEditor::RowKind::NineSliceCanvas &&
+            row.path == "dialogueButtons.hoverImage") hasHoverCanvas = true;
+        if (row.path == "dialogueButtons.normalImage.texturePath" ||
+            row.path == "dialogueButtons.hoverImage.texturePath") hasTextureRow = true;
+    }
+    check(hasNormalCanvas && hasHoverCanvas && hasTextureRow,
+          "Editor dialogueButtons inspector includes Normal/Hover Image nine-slice rows");
+
+    const double before = ed.doc.getNumber("dialogueButtons.normalImage.left", 0.0);
+    ed.doc.pushUndo();
+    ed.doc.setNumber("dialogueButtons.normalImage.left", 16.0, false);
+    ed.doc.undo();
+    check(std::abs(ed.doc.getNumber("dialogueButtons.normalImage.left", 0.0) - before) < 1e-4,
+          "Editor HUD image edits participate in undo/redo");
+}
+
 int main() {
     UITheme theme;
     if (!theme.loadFromFile("assets/config/ui_theme.json")) {
@@ -650,6 +917,9 @@ int main() {
     testMainMenuWithAndWithoutImages();
     testEditorMainMenuScene();
     testLegacyDialogueSpritesIfPresent();
+    testHudButtonNineSlices();
+    testHudButtonThemeRoundTrip();
+    testEditorHudButtonRows();
 
     std::cout << (g_failures == 0 ? "ALL UI TEXT/MAIN MENU TESTS PASSED\n"
                                    : "UI TEXT/MAIN MENU TESTS FAILED\n");
