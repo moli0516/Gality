@@ -1454,6 +1454,10 @@ private:
             rows.push_back(makeColor("Hover Outline", "dialogueButtons.hoverOutlineColor", {140, 180, 255, 255}));
             rows.push_back(makeColor("Text", "dialogueButtons.textColor", {220, 225, 235, 255}));
 
+            rows.push_back(makeLabel("Images apply to all dialogue HUD buttons"));
+            appendNineSliceRows(rows, "Normal Image", "dialogueButtons.normalImage");
+            appendNineSliceRows(rows, "Hover Image", "dialogueButtons.hoverImage");
+
             rows.push_back(makeSection("Buttons"));
             const auto& data = doc.data();
             if (data.contains("dialogueButtons") && data["dialogueButtons"].is_object() &&

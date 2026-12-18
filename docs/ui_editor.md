@@ -66,8 +66,9 @@ Layout:
 - **Choice UI** — width, height, spacing, start Y, font size, colors, normal/hover
   nine-slice images.
 - **Dialogue Buttons** — enabled flag, position, button size, spacing, font size,
-  skip interval, colors, and the **buttons list** (add, remove, reorder, edit
-  label, toggle enabled).
+  skip interval, colors, **Normal Image** / **Hover Image** nine-slice sections
+  (applied to all HUD buttons as a group), and the **buttons list** (add,
+  remove, reorder, edit label, toggle enabled).
 - **Notification Corner / Chapter / Settings** — sizes, offsets, colors, accents,
   font sizes, durations, sound names (from `assets/config/ui_sounds.json`).
 - **Character Scaling** — `single`, `double`, `triple`, `bottomOffset`.
