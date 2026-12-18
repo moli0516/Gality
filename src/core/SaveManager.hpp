@@ -26,6 +26,7 @@ struct SaveSnapshot {
     std::map<CharSlot, std::string> slotTextures;
     std::map<CharSlot, CharacterParts> slotParts;
     std::optional<CharSlot> activeSlot;
+    CharPersistenceMode charPersistence = CharPersistenceMode::Persist;
     std::string weather = "none";
 
     std::string bgmPath;
@@ -77,6 +78,7 @@ public:
                 partsJson[slotName(slot)] = std::move(partJson);
             }
             saveJson["slotParts"] = partsJson;
+            saveJson["charPersistence"] = charPersistenceModeName(snapshot.charPersistence);
 
             if (snapshot.activeSlot.has_value()) {
                 if (snapshot.activeSlot.value() == CharSlot::Left) saveJson["activeSlot"] = "left";
@@ -115,6 +117,14 @@ public:
             outSnapshot.cgImagePath = saveJson.value("cgImagePath", "");
             outSnapshot.bgmPath = saveJson.value("bgmPath", "");
             outSnapshot.timestamp = saveJson.value("timestamp", "Unknown Time");
+            outSnapshot.charPersistence = CharPersistenceMode::Persist;
+            for (const char* key : {"charPersistence", "char_persistence", "charPersistenceMode"}) {
+                if (saveJson.contains(key) && saveJson[key].is_string()) {
+                    outSnapshot.charPersistence = parseCharPersistenceMode(
+                        saveJson[key].get<std::string>(), CharPersistenceMode::Persist);
+                    break;
+                }
+            }
 
             outSnapshot.slotTextures.clear();
             if (saveJson.contains("slotTextures") && saveJson["slotTextures"].is_object()) {

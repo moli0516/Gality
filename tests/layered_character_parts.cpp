@@ -18,9 +18,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
+#include <queue>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -239,6 +242,8 @@ static void testCompilerAndLoader(const std::filesystem::path& tmpDir) {
         std::ifstream in(outputPath);
         if (in) in >> compiled;
     }
+    check(compiled.value("char_persistence", "") == "persist",
+          "Compiler defaults char_persistence to persist");
     check(compiled.contains("nodes") && compiled["nodes"].size() == 2,
           "Compiler emits both nodes");
     if (compiled.contains("nodes") && compiled["nodes"].size() == 2) {
@@ -261,6 +266,8 @@ static void testCompilerAndLoader(const std::filesystem::path& tmpDir) {
     }
 
     auto root = ScriptLoader::parseScriptJson(compiled);
+    check(ScriptLoader::charPersistenceMode == CharPersistenceMode::Persist,
+          "ScriptLoader defaults to persist mode");
     check(root != nullptr && root->id == "node_a", "ScriptLoader returns start node");
     if (root) {
         check(root->slotBaseDirectives.count(CharSlot::Center) &&
@@ -465,8 +472,9 @@ static void testSaveLoadAndRollback(const std::filesystem::path& tmpDir) {
           loaded.weather == snap.weather &&
           loaded.bgmPath == snap.bgmPath &&
           loaded.slotTextures == snap.slotTextures &&
-          loaded.activeSlot == snap.activeSlot,
-          "Save round-trip preserves existing snapshot fields");
+          loaded.activeSlot == snap.activeSlot &&
+          loaded.charPersistence == CharPersistenceMode::Persist,
+          "Save round-trip preserves existing snapshot fields and default mode");
     check(loaded.slotParts.size() == 2 &&
           loaded.slotParts[CharSlot::Center].blink == "blink.png" &&
           loaded.slotParts[CharSlot::Center].mouth == "mouth.png" &&
@@ -497,8 +505,9 @@ static void testSaveLoadAndRollback(const std::filesystem::path& tmpDir) {
           oldLoaded.slotTextures.at(CharSlot::Center) == "old_base.png" &&
           oldLoaded.activeSlot.has_value() &&
           *oldLoaded.activeSlot == CharSlot::Center &&
-          oldLoaded.slotParts.empty(),
-          "Old save loads with empty parts");
+          oldLoaded.slotParts.empty() &&
+          oldLoaded.charPersistence == CharPersistenceMode::Persist,
+          "Old save loads with empty parts and default mode");
 
     Blackboard bb;
     StoryExecutor executor(bb);
@@ -531,6 +540,435 @@ static void testSaveLoadAndRollback(const std::filesystem::path& tmpDir) {
           restored.parts() == parts &&
           restored.activeSlot() == CharSlot::Center,
           "Stage state restores parts from rollback snapshot");
+}
+
+static void testCharPersistenceDirective(const std::filesystem::path& tmpDir) {
+    const auto basePath = (tmpDir / "mode_base.png").string();
+    (void)writePng(basePath, 16, 24, sf::Color(255, 0, 0, 255));
+
+    auto compileScript = [&](const std::string& name, const std::string& source) -> json {
+        const auto scriptPath = tmpDir / (name + ".gality");
+        const auto outputPath = tmpDir / (name + ".json");
+        {
+            std::ofstream out(scriptPath);
+            out << source;
+        }
+        const std::string cmd =
+            "python3 devtools/scripts/gality_compiler.py \"" + scriptPath.string() +
+            "\" \"" + outputPath.string() + "\" > \"" +
+            (tmpDir / (name + ".log")).string() + "\" 2>&1";
+        const int rc = std::system(cmd.c_str());
+        check(rc == 0, "Compiler accepts " + name);
+        json compiled;
+        std::ifstream in(outputPath);
+        if (in) in >> compiled;
+        return compiled;
+    };
+
+    const std::string body =
+        "[node_mode]\nchar: " + basePath +
+        "\nSpeaker: hi\n-> node_mode\n";
+
+    const json defaultCompiled = compileScript("mode_default", "@start node_mode\n" + body);
+    check(defaultCompiled.value("char_persistence", "") == "persist",
+          "Default AST mode is persist");
+    auto defaultRoot = ScriptLoader::parseScriptJson(defaultCompiled);
+    check(defaultRoot != nullptr && defaultRoot->id == "node_mode",
+          "Default-mode script loads");
+    check(ScriptLoader::charPersistenceMode == CharPersistenceMode::Persist,
+          "ScriptLoader reads default persist mode");
+
+    const json legacyCompiled = compileScript(
+        "mode_legacy", "@start node_mode\n@char_persistence legacy\n" + body);
+    check(legacyCompiled.value("char_persistence", "") == "legacy",
+          "Compiler parses @char_persistence legacy");
+    auto legacyRoot = ScriptLoader::parseScriptJson(legacyCompiled);
+    check(legacyRoot != nullptr && legacyRoot->id == "node_mode",
+          "Legacy-mode script loads");
+    check(ScriptLoader::charPersistenceMode == CharPersistenceMode::Legacy,
+          "ScriptLoader reads legacy mode");
+
+    const json explicitPersist = compileScript(
+        "mode_persist", "@start node_mode\n@char_persistence persist\n" + body);
+    check(explicitPersist.value("char_persistence", "") == "persist",
+          "Compiler parses @char_persistence persist");
+    (void)ScriptLoader::parseScriptJson(explicitPersist);
+    check(ScriptLoader::charPersistenceMode == CharPersistenceMode::Persist,
+          "ScriptLoader reads explicit persist mode");
+}
+
+static void testLegacyAndPersistModes() {
+    CharacterStageState stage;
+    check(stage.mode() == CharPersistenceMode::Persist,
+          "Stage state defaults to persist mode");
+
+    stage.setMode(CharPersistenceMode::Legacy);
+    StoryNode l1;
+    setBase(l1, CharSlot::Center, "base_c.png");
+    setPart(l1, CharSlot::Center, CharacterPartKind::Blink, "blink_c.png");
+    setPart(l1, CharSlot::Center, CharacterPartKind::Mouth, "mouth_c.png");
+    setPart(l1, CharSlot::Center, CharacterPartKind::Overlay, "overlay_c.png");
+    setBase(l1, CharSlot::Left, "base_l.png");
+    setPart(l1, CharSlot::Left, CharacterPartKind::Blink, "blink_l.png");
+    l1.activeSlotSpecified = true;
+    l1.activeSlot = CharSlot::Left;
+    stage.applyNode(l1);
+    check(stage.slots().size() == 2 &&
+          stage.slots().at(CharSlot::Center) == "base_c.png" &&
+          stage.slots().at(CharSlot::Left) == "base_l.png" &&
+          stage.parts().at(CharSlot::Center).blink == "blink_c.png" &&
+          stage.parts().at(CharSlot::Center).mouth == "mouth_c.png" &&
+          stage.parts().at(CharSlot::Center).overlay == "overlay_c.png" &&
+          stage.parts().at(CharSlot::Left).blink == "blink_l.png" &&
+          stage.activeSlot() == CharSlot::Left,
+          "Legacy mode applies node base slots and parts");
+
+    StoryNode l2;
+    stage.applyNode(l2);
+    check(stage.slots().empty() && stage.parts().empty() &&
+          stage.activeSlot() == CharSlot::Center,
+          "Legacy mode clears all slots and parts when char_* is omitted");
+
+    StoryNode l3;
+    setBase(l3, CharSlot::Center, "base_c2.png");
+    setPart(l3, CharSlot::Center, CharacterPartKind::Mouth, "mouth_c2.png");
+    setPart(l3, CharSlot::Center, CharacterPartKind::Overlay, "");
+    setBase(l3, CharSlot::Right, "base_r.png");
+    setPart(l3, CharSlot::Right, CharacterPartKind::Blink, "blink_r.png");
+    stage.applyNode(l3);
+    check(stage.slots().size() == 2 &&
+          stage.slots().count(CharSlot::Center) &&
+          stage.slots().count(CharSlot::Right) &&
+          !stage.slots().count(CharSlot::Left) &&
+          stage.parts().size() == 2 &&
+          stage.parts().at(CharSlot::Center).mouth == "mouth_c2.png" &&
+          stage.parts().at(CharSlot::Center).blink.empty() &&
+          stage.parts().at(CharSlot::Center).overlay.empty() &&
+          stage.parts().at(CharSlot::Right).blink == "blink_r.png",
+          "Legacy mode keeps only explicitly specified base slots and parts");
+
+    StoryNode l4;
+    setBase(l4, CharSlot::Center, "base_c2.png");
+    stage.applyNode(l4);
+    check(stage.slots().size() == 1 &&
+          stage.slots().at(CharSlot::Center) == "base_c2.png" &&
+          stage.parts().empty(),
+          "Legacy mode clears unspecified slots and parts on each node");
+
+    StoryNode l5;
+    setBase(l5, CharSlot::Left, "");
+    setBase(l5, CharSlot::Right, "base_r2.png");
+    setPart(l5, CharSlot::Right, CharacterPartKind::Overlay, "overlay_r.png");
+    setPart(l5, CharSlot::Center, CharacterPartKind::Blink, "blink_orphan.png");
+    stage.applyNode(l5);
+    check(stage.slots().size() == 1 &&
+          stage.slots().at(CharSlot::Right) == "base_r2.png" &&
+          stage.parts().size() == 1 &&
+          stage.parts().at(CharSlot::Right).overlay == "overlay_r.png",
+          "Legacy mode clears parts for slots without a base and honors empty base");
+
+    stage.setMode(CharPersistenceMode::Persist);
+    stage.reset();
+    StoryNode p1;
+    setBase(p1, CharSlot::Center, "p_c.png");
+    setPart(p1, CharSlot::Center, CharacterPartKind::Mouth, "p_m.png");
+    setBase(p1, CharSlot::Left, "p_l.png");
+    setPart(p1, CharSlot::Left, CharacterPartKind::Overlay, "p_o.png");
+    stage.applyNode(p1);
+    StoryNode p2;
+    stage.applyNode(p2);
+    check(stage.slots().size() == 2 &&
+          stage.parts().at(CharSlot::Center).mouth == "p_m.png" &&
+          stage.parts().at(CharSlot::Left).overlay == "p_o.png",
+          "Persist mode carries base slots and parts across nodes");
+    StoryNode p3;
+    setPart(p3, CharSlot::Center, CharacterPartKind::Blink, "p_b.png");
+    stage.applyNode(p3);
+    check(stage.parts().at(CharSlot::Center).mouth == "p_m.png" &&
+          stage.parts().at(CharSlot::Center).blink == "p_b.png",
+          "Persist mode can add a part without re-declaring its base");
+    StoryNode p4;
+    setBase(p4, CharSlot::Left, "");
+    stage.applyNode(p4);
+    check(stage.slots().size() == 1 &&
+          stage.slots().count(CharSlot::Center) &&
+          stage.parts().size() == 1 &&
+          stage.parts().count(CharSlot::Center),
+          "Persist mode empty base clears only that slot and its parts");
+}
+
+static void testRestartReset() {
+    for (CharPersistenceMode mode : {CharPersistenceMode::Persist, CharPersistenceMode::Legacy}) {
+        CharacterStageState stage;
+        stage.setMode(mode);
+        StoryNode endingNode;
+        setBase(endingNode, CharSlot::Center, "ending_base.png");
+        setPart(endingNode, CharSlot::Center, CharacterPartKind::Blink, "ending_blink.png");
+        setBase(endingNode, CharSlot::Left, "ending_left.png");
+        setPart(endingNode, CharSlot::Left, CharacterPartKind::Mouth, "ending_mouth.png");
+        endingNode.activeSlotSpecified = true;
+        endingNode.activeSlot = CharSlot::Left;
+        stage.applyNode(endingNode);
+        check(!stage.slots().empty() && !stage.parts().empty(),
+              std::string("Stage populates before reset (") +
+                  charPersistenceModeName(mode) + ")");
+
+        stage.reset();
+        check(stage.slots().empty() && stage.parts().empty() &&
+              stage.activeSlot() == CharSlot::Center,
+              std::string("Restart reset clears bases and parts (") +
+                  charPersistenceModeName(mode) + ")");
+        check(stage.mode() == mode,
+              std::string("Restart reset preserves mode (") +
+                  charPersistenceModeName(mode) + ")");
+
+        StoryNode node01;
+        node01.id = "node_01";
+        stage.applyNode(node01);
+        check(stage.slots().empty() && stage.parts().empty(),
+              std::string("node_01 starts clean after reset (") +
+                  charPersistenceModeName(mode) + ")");
+    }
+}
+
+static void testSaveLoadAndRollbackModes(const std::filesystem::path& tmpDir) {
+    StoryNode a;
+    setBase(a, CharSlot::Center, "mode_base_a.png");
+    setPart(a, CharSlot::Center, CharacterPartKind::Blink, "mode_blink_a.png");
+    setPart(a, CharSlot::Center, CharacterPartKind::Mouth, "mode_mouth_a.png");
+    setBase(a, CharSlot::Left, "mode_left.png");
+    setPart(a, CharSlot::Left, CharacterPartKind::Overlay, "mode_overlay_l.png");
+    a.activeSlotSpecified = true;
+    a.activeSlot = CharSlot::Left;
+
+    for (CharPersistenceMode mode : {CharPersistenceMode::Persist, CharPersistenceMode::Legacy}) {
+        const std::string modeName = charPersistenceModeName(mode);
+        StoryNode b;
+        if (mode == CharPersistenceMode::Persist) {
+            setBase(b, CharSlot::Center, "mode_base_b.png");
+            setPart(b, CharSlot::Center, CharacterPartKind::Mouth, "mode_mouth_b.png");
+        } else {
+            setBase(b, CharSlot::Right, "mode_right_b.png");
+            setPart(b, CharSlot::Right, CharacterPartKind::Blink, "mode_blink_r.png");
+        }
+
+        CharacterStageState stage;
+        stage.setMode(mode);
+        stage.applyNode(a);
+        stage.applyNode(b);
+        const auto expectedSlots = stage.slots();
+        const auto expectedParts = stage.parts();
+        const auto expectedActive = stage.activeSlot();
+        check(!expectedSlots.empty(),
+              "Mode produces stage state (" + modeName + ")");
+
+        SaveSnapshot snap;
+        snap.currentNodeId = "mode_node";
+        snap.slotTextures = expectedSlots;
+        snap.slotParts = expectedParts;
+        snap.activeSlot = expectedActive;
+        snap.charPersistence = mode;
+
+        const auto savePath = (tmpDir / ("save_mode_" + modeName + ".json")).string();
+        check(SaveManager::saveGame(savePath, snap),
+              "SaveManager writes mode save (" + modeName + ")");
+        SaveSnapshot loaded;
+        check(SaveManager::loadGame(savePath, loaded),
+              "SaveManager reads mode save (" + modeName + ")");
+        check(loaded.slotTextures == expectedSlots &&
+              loaded.slotParts == expectedParts &&
+              loaded.activeSlot == expectedActive &&
+              loaded.charPersistence == mode,
+              "Save/load preserves stage and mode (" + modeName + ")");
+
+        CharacterStageState restored;
+        restored.setMode(mode);
+        restored.restore(loaded.slotTextures, loaded.slotParts, loaded.activeSlot);
+        restored.applyNode(b);
+        check(restored.slots() == expectedSlots &&
+              restored.parts() == expectedParts &&
+              restored.activeSlot() == expectedActive,
+              "Loaded snapshot re-syncs current node in mode (" + modeName + ")");
+
+        Blackboard bb;
+        StoryExecutor executor(bb);
+        auto first = std::make_shared<StoryNode>("mode_rollback_first", NodeType::Dialogue);
+        auto second = std::make_shared<StoryNode>("mode_rollback_second", NodeType::Dialogue);
+        first->defaultNext = second;
+        second->defaultNext = first;
+        executor.start(first);
+        executor.updatePresentationState("bg.png", "", expectedSlots, expectedParts,
+                                         expectedActive, "none", "");
+        executor.advance();
+        SaveSnapshot rolled;
+        check(executor.rollback(rolled),
+              "Executor rollback returns snapshot in mode (" + modeName + ")");
+        check(rolled.slotTextures == expectedSlots &&
+              rolled.slotParts == expectedParts &&
+              rolled.activeSlot == expectedActive,
+              "Rollback preserves stage in mode (" + modeName + ")");
+        CharacterStageState rolledStage;
+        rolledStage.setMode(mode);
+        rolledStage.restore(rolled.slotTextures, rolled.slotParts, rolled.activeSlot);
+        check(rolledStage.slots() == expectedSlots &&
+              rolledStage.parts() == expectedParts &&
+              rolledStage.activeSlot() == expectedActive,
+              "Rollback restore preserves bases and parts (" + modeName + ")");
+    }
+}
+
+static std::string stageModelKey(const std::map<CharSlot, std::string>& slots,
+                                 const std::map<CharSlot, CharacterParts>& parts,
+                                 std::optional<CharSlot> active) {
+    std::ostringstream out;
+    out << "S:";
+    for (const auto& [slot, path] : slots) {
+        out << static_cast<int>(slot) << "=" << path << ";";
+    }
+    out << "|P:";
+    for (const auto& [slot, part] : parts) {
+        out << static_cast<int>(slot) << "=" << part.blink << "," << part.mouth
+            << "," << part.overlay << ";";
+    }
+    out << "|A:";
+    if (active.has_value()) out << static_cast<int>(*active);
+    else out << "none";
+    return out.str();
+}
+
+struct StageModel {
+    std::map<CharSlot, std::string> slots;
+    std::map<CharSlot, CharacterParts> parts;
+    std::optional<CharSlot> active = CharSlot::Center;
+};
+
+static std::vector<std::string> outgoingIds(const StoryNode& node) {
+    std::vector<std::string> ids;
+    auto add = [&](const std::string& id) {
+        if (!id.empty() && std::find(ids.begin(), ids.end(), id) == ids.end()) {
+            ids.push_back(id);
+        }
+    };
+    if (node.defaultNext) add(node.defaultNext->id);
+    for (const auto& choice : node.choices) {
+        if (choice.nextNode) add(choice.nextNode->id);
+        else add(choice.targetNodeId);
+    }
+    if (node.type == NodeType::Condition) {
+        add(node.thenNodeId);
+        add(node.elseNodeId);
+    }
+    return ids;
+}
+
+static StageModel applyOldStageModel(const StageModel& previous, const StoryNode& node) {
+    if (node.type != NodeType::Dialogue) return previous;
+    StageModel next;
+    next.slots = node.slotTextures;
+    next.parts.clear();
+    next.active = (node.activeSlotSpecified && node.activeSlot.has_value())
+        ? node.activeSlot : std::optional<CharSlot>(CharSlot::Center);
+    return next;
+}
+
+static StageModel applyLegacyStageModel(const StageModel& previous, const StoryNode& node) {
+    if (node.type != NodeType::Dialogue) return previous;
+    CharacterStageState stage;
+    stage.setMode(CharPersistenceMode::Legacy);
+    stage.restore(previous.slots, previous.parts, previous.active);
+    stage.applyNode(node);
+    StageModel next;
+    next.slots = stage.slots();
+    next.parts = stage.parts();
+    next.active = stage.activeSlot();
+    return next;
+}
+
+static std::map<std::string, std::set<std::string>> propagateStageModel(
+    const std::string& startId,
+    const std::map<std::string, std::shared_ptr<StoryNode>>& nodes,
+    const std::function<StageModel(const StageModel&, const StoryNode&)>& apply) {
+    std::map<std::string, std::set<std::string>> states;
+    std::queue<std::pair<std::string, StageModel>> queue;
+    auto startIt = nodes.find(startId);
+    if (startIt == nodes.end()) return states;
+
+    StageModel initial;
+    StageModel first = apply(initial, *startIt->second);
+    states[startId].insert(stageModelKey(first.slots, first.parts, first.active));
+    queue.push({startId, first});
+
+    while (!queue.empty()) {
+        auto [id, state] = queue.front();
+        queue.pop();
+        auto nodeIt = nodes.find(id);
+        if (nodeIt == nodes.end()) continue;
+        for (const auto& targetId : outgoingIds(*nodeIt->second)) {
+            auto targetIt = nodes.find(targetId);
+            if (targetIt == nodes.end()) continue;
+            StageModel next = apply(state, *targetIt->second);
+            const std::string key = stageModelKey(next.slots, next.parts, next.active);
+            if (states[targetId].insert(key).second) {
+                queue.push({targetId, next});
+            }
+        }
+    }
+    return states;
+}
+
+static void testMainStoryLegacyMatchesOldModel(const std::filesystem::path& tmpDir) {
+    const auto scriptPath = std::filesystem::path("assets/scripts/main_story_multi.gality");
+    const auto outputPath = tmpDir / "main_story_legacy.json";
+    const auto logPath = tmpDir / "main_story_legacy_compile.log";
+    const std::string cmd =
+        "python3 devtools/scripts/gality_compiler.py \"" + scriptPath.string() +
+        "\" \"" + outputPath.string() + "\" > \"" + logPath.string() + "\" 2>&1";
+    const int rc = std::system(cmd.c_str());
+    check(rc == 0, "Compiler handles main_story_multi.gality");
+
+    json compiled;
+    {
+        std::ifstream in(outputPath);
+        if (in) in >> compiled;
+    }
+    check(compiled.value("char_persistence", "") == "legacy",
+          "main_story_multi.gality declares legacy char persistence");
+
+    auto root = ScriptLoader::parseScriptJson(compiled);
+    check(root != nullptr && root->id == "node_01",
+          "Main story loads with legacy start node");
+    check(ScriptLoader::charPersistenceMode == CharPersistenceMode::Legacy,
+          "Main story derives legacy mode from loaded script");
+    if (!root) return;
+
+    const auto oldStates = propagateStageModel(root->id, ScriptLoader::nodeRegistry,
+                                               applyOldStageModel);
+    const auto legacyStates = propagateStageModel(root->id, ScriptLoader::nodeRegistry,
+                                                  applyLegacyStageModel);
+
+    std::set<std::string> allNodes;
+    for (const auto& [id, _] : oldStates) allNodes.insert(id);
+    for (const auto& [id, _] : legacyStates) allNodes.insert(id);
+    int differing = 0;
+    for (const auto& id : allNodes) {
+        auto oldIt = oldStates.find(id);
+        auto legacyIt = legacyStates.find(id);
+        if (oldIt == oldStates.end() || legacyIt == legacyStates.end() ||
+            oldIt->second != legacyIt->second) {
+            ++differing;
+        }
+    }
+    check(oldStates.size() == 667 && legacyStates.size() == 667,
+          "Main story legacy regression covers all reachable nodes",
+          "reachable_old=" + std::to_string(oldStates.size()) +
+          " reachable_legacy=" + std::to_string(legacyStates.size()));
+    check(differing == 0,
+          "Main story legacy stage matches OLD model for every node",
+          "differing=" + std::to_string(differing) +
+          " reachable_old=" + std::to_string(oldStates.size()) +
+          " reachable_legacy=" + std::to_string(legacyStates.size()));
+
+    ScriptLoader::charPersistenceMode = CharPersistenceMode::Persist;
 }
 
 static void testBlinkController() {
@@ -766,8 +1204,13 @@ int main() {
     const auto tmpDir = makeTempDir();
     testThemeConfig();
     testCompilerAndLoader(tmpDir);
+    testCharPersistenceDirective(tmpDir);
     testPersistenceAndClearing();
+    testLegacyAndPersistModes();
+    testRestartReset();
     testSaveLoadAndRollback(tmpDir);
+    testSaveLoadAndRollbackModes(tmpDir);
+    testMainStoryLegacyMatchesOldModel(tmpDir);
     testBlinkController();
     testMouthController();
     testRendererPartsAndFallback(tmpDir);

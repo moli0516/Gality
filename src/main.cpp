@@ -178,6 +178,7 @@ struct GalityApp {
     CharacterStageState characterStage;
     BlinkController blinkController;
     MouthController mouthController;
+    std::string lastSyncedNodeId;
 
     sf::Clock deltaClock;
     sf::Color windowBgColor{20, 20, 30, 255};
@@ -225,6 +226,26 @@ struct GalityApp {
         blinkController.reset();
         mouthController.reset();
         syncLayeredPartVisuals();
+    }
+
+    void resetCharacterStage() {
+        characterStage.setMode(ScriptLoader::charPersistenceMode);
+        characterStage.reset();
+        currentSlots = characterStage.slots();
+        currentSlotParts = characterStage.parts();
+        currentActiveSlot = characterStage.activeSlot();
+        layerRenderer.updateCharacters(currentSlots, currentActiveSlot, currentSlotParts);
+        resetLayeredPartControllers();
+        lastSyncedNodeId.clear();
+        executor.updatePresentationState(
+            previousBgPath,
+            layerRenderer.getCurrentCG(),
+            currentSlots,
+            currentSlotParts,
+            currentActiveSlot,
+            currentWeatherStr,
+            currentPlayingBgm
+        );
     }
 
     void updateLayeredPartControllers(float deltaTime) {
@@ -325,6 +346,8 @@ struct GalityApp {
         for (const auto& [id, nodePtr] : ScriptLoader::nodeRegistry) {
             nodeIndexMap[id] = nodePtr;
         }
+        characterStage.setMode(ScriptLoader::charPersistenceMode);
+        characterStage.reset();
 
         // 6. UI 主題（先載入，才能取字型配置）
         uiTheme.loadFromFile("assets/config/ui_theme.json");
@@ -440,6 +463,7 @@ struct GalityApp {
         settingsUI.setReturnToTitleCallback([this]() {
             audioManager.stopBGM();
             audioManager.stopVoice();
+            resetCharacterStage();
             settingsUI.setVisible(false);
             titleMenu.setVisible(true);
         });
@@ -465,6 +489,7 @@ struct GalityApp {
         // ====================================================================
         galleryUI.setCloseCallback([this]() {
             galleryUI.setVisible(false);
+            resetCharacterStage();
             titleMenu.setVisible(true, true);
         });
 
@@ -532,6 +557,7 @@ struct GalityApp {
             blackboard = Blackboard();
             backlogUI.clear();
             dialogueBox.resetModes();
+            resetCharacterStage();
             executor.start(rootNode);
             syncCurrentNodeState(true, false);
         });
@@ -669,6 +695,10 @@ struct GalityApp {
         auto currentNode = executor.getCurrentNode();
         if (!currentNode) return;
 
+        if (currentNode->id == "node_01" && lastSyncedNodeId == "end_choice") {
+            resetCharacterStage();
+        }
+
         // Skip 停止條件
         if (dialogueBox.isSkipHeld()) {
             // ⚠️ 選擇節點：根據 skipAfterChoice 決定是否停止
@@ -799,6 +829,7 @@ struct GalityApp {
         } else if (currentNode->type == NodeType::Choice) {
             choiceUI.setChoices(currentNode->choices);
         }
+        lastSyncedNodeId = currentNode->id;
     }
 
     // ========================================================================
@@ -816,7 +847,9 @@ struct GalityApp {
 
                 previousBgPath = snapshot.bgImagePath;
                 layerRenderer.setBackground(snapshot.bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
+                characterStage.setMode(ScriptLoader::charPersistenceMode);
                 characterStage.restore(snapshot.slotTextures, snapshot.slotParts, snapshot.activeSlot);
+                lastSyncedNodeId = snapshot.currentNodeId;
                 currentSlots = characterStage.slots();
                 currentSlotParts = characterStage.parts();
                 currentActiveSlot = characterStage.activeSlot();
@@ -979,6 +1012,7 @@ struct GalityApp {
         snapshot.currentNodeId = executor.getCurrentNode()->id;
         snapshot.intFlags = blackboard.getAllInts();
         snapshot.cgImagePath = layerRenderer.getCurrentCG();
+        snapshot.charPersistence = ScriptLoader::charPersistenceMode;
         SaveManager::saveGame(filePath, snapshot);
         audioManager.playSFX("save");
 
@@ -1040,7 +1074,9 @@ struct GalityApp {
 
         previousBgPath = snapshot.bgImagePath;
         layerRenderer.setBackground(snapshot.bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
+        characterStage.setMode(ScriptLoader::charPersistenceMode);
         characterStage.restore(snapshot.slotTextures, snapshot.slotParts, snapshot.activeSlot);
+        lastSyncedNodeId.clear();
         currentSlots = characterStage.slots();
         currentSlotParts = characterStage.parts();
         currentActiveSlot = characterStage.activeSlot();
@@ -1498,6 +1534,7 @@ struct GalityApp {
                             if (currentNode->id == "end_choice") {
                                 if (selectedOption == 0) {
                                     audioManager.stopBGM();
+                                    resetCharacterStage();
                                     titleMenu.setVisible(true);
                                     continue;
                                 } else if (selectedOption == 1) {
@@ -1574,6 +1611,7 @@ struct GalityApp {
                         for (const auto& [id, nodePtr] : ScriptLoader::nodeRegistry) {
                             nodeIndexMap[id] = nodePtr;
                         }
+                        characterStage.setMode(ScriptLoader::charPersistenceMode);
                         debugOverlay.log("[HotReloader] Script AST reloaded.");
                     }
                 },
@@ -1729,6 +1767,7 @@ struct GalityApp {
                     snapshot.currentNodeId = executor.getCurrentNode()->id;
                     snapshot.intFlags = blackboard.getAllInts();
                     snapshot.cgImagePath = layerRenderer.getCurrentCG();
+                    snapshot.charPersistence = ScriptLoader::charPersistenceMode;
 
                     // ⚠️ 傳入 compositeBuffer 以存縮圖
                     AutoSaveManager::performAutoSave(snapshot, &compositeBuffer);

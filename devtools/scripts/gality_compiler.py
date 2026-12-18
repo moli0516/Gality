@@ -7,9 +7,11 @@ class GalityCompiler:
     def __init__(self):
         self.nodes = []
         self.start_node = "node_01"
+        self.char_persistence = "persist"
 
     def compile(self, source_code: str) -> dict:
         self.nodes = []
+        self.char_persistence = "persist"
         lines = source_code.splitlines()
 
         current_node = None
@@ -43,6 +45,16 @@ class GalityCompiler:
                 parts = line.split()
                 if len(parts) >= 2:
                     self.start_node = parts[1].strip()
+                continue
+
+            if line.startswith("@char_persistence"):
+                parts = line.split()
+                mode = parts[1].strip().lower() if len(parts) >= 2 else "persist"
+                if mode in ("legacy", "persist"):
+                    self.char_persistence = mode
+                else:
+                    print(f"[GalityCompiler] Warning: Unknown char_persistence mode '{mode}', using 'persist'")
+                    self.char_persistence = "persist"
                 continue
 
             # 2. 解析節點標籤 [node_id] (排除選項標籤如 ? [選項])
@@ -195,6 +207,7 @@ class GalityCompiler:
 
         return {
             "start": self.start_node,
+            "char_persistence": self.char_persistence,
             "nodes": self.nodes
         }
 

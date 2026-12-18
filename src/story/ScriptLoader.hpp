@@ -19,6 +19,7 @@ class ScriptLoader {
 public:
     inline static std::map<std::string, std::shared_ptr<StoryNode>> nodeRegistry;
     inline static std::string defaultStartNodeId = "node_01";
+    inline static CharPersistenceMode charPersistenceMode = CharPersistenceMode::Persist;
 
     static std::shared_ptr<StoryNode> parseScriptJson(const json& scriptJson) {
         // ===== 多語言處理 =====
@@ -53,6 +54,16 @@ public:
                         }
                     }
                 }
+            }
+        }
+
+        // ===== 解析 char_persistence =====
+        charPersistenceMode = CharPersistenceMode::Persist;
+        for (const char* key : {"char_persistence", "charPersistence", "charPersistenceMode"}) {
+            if (workingJson.contains(key) && workingJson[key].is_string()) {
+                charPersistenceMode = parseCharPersistenceMode(
+                    workingJson[key].get<std::string>(), CharPersistenceMode::Persist);
+                break;
             }
         }
 

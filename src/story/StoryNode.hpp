@@ -5,6 +5,8 @@
 #include <memory>
 #include <functional>
 #include <optional>
+#include <algorithm>
+#include <cctype>
 
 class Blackboard;
 
@@ -13,6 +15,25 @@ enum class CharSlot {
     Center,
     Right
 };
+
+enum class CharPersistenceMode {
+    Persist,
+    Legacy
+};
+
+inline const char* charPersistenceModeName(CharPersistenceMode mode) {
+    return mode == CharPersistenceMode::Legacy ? "legacy" : "persist";
+}
+
+inline CharPersistenceMode parseCharPersistenceMode(const std::string& value,
+                                                    CharPersistenceMode fallback = CharPersistenceMode::Persist) {
+    std::string lowered = value;
+    std::transform(lowered.begin(), lowered.end(), lowered.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lowered == "legacy") return CharPersistenceMode::Legacy;
+    if (lowered == "persist") return CharPersistenceMode::Persist;
+    return fallback;
+}
 
 enum class NodeType {
     Dialogue,
