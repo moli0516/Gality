@@ -3,8 +3,10 @@
 
 Checks every nine-slice entry: file exists, PNG format, RGBA, size, border fit,
 minimum center area, edge-strip uniformity, non-empty corner alpha and matching
-sizes across states. Legacy files (names not starting with "ui_") are reported
-as warnings; use --strict to turn warnings into errors.
+sizes across states. This includes dialogue HUD button images
+(`dialogueButtons.normalImage` / `hoverImage`) and main menu button images.
+Legacy files (names not starting with "ui_") are reported as warnings; use
+--strict to turn warnings into errors.
 """
 from __future__ import annotations
 

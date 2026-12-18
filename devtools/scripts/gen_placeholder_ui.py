@@ -3,7 +3,8 @@
 
 Writes the standard sprite placeholders:
   ui_dialogue_box.png, ui_name_box.png, ui_choice_normal.png, ui_choice_hover.png,
-  ui_menu_button_normal.png, ui_menu_button_hover.png
+  ui_menu_button_normal.png, ui_menu_button_hover.png,
+  ui_hud_button_normal.png, ui_hud_button_hover.png
 
 Uses only the Python standard library. Existing files are never overwritten
 unless --force is passed.
@@ -29,6 +30,8 @@ SPRITES: List[Tuple[str, int, int, int, int, int, int, int, Tuple[int, int, int,
     ("ui_choice_hover.png",  256, 96, 40, 40, 15, 15, 12, OUTLINE_HOVER),
     ("ui_menu_button_normal.png", 240, 72, 32, 32, 24, 24, 12, OUTLINE_NORMAL),
     ("ui_menu_button_hover.png",  240, 72, 32, 32, 24, 24, 12, OUTLINE_HOVER),
+    ("ui_hud_button_normal.png",  96,  36, 16, 16, 12, 12,  8, OUTLINE_NORMAL),
+    ("ui_hud_button_hover.png",   96,  36, 16, 16, 12, 12,  8, OUTLINE_HOVER),
 ]
 
 

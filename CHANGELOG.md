@@ -31,6 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disabled inside the macOS `.app` bundle
 - **Docs**: [docs/ui_editor.md](docs/ui_editor.md)
 
+### Added — Dialogue HUD Button Nine-slice Images
+
+- **Optional HUD button images** — `dialogueButtons.normalImage` and
+  `dialogueButtons.hoverImage` use the existing nine-slice config structure;
+  when disabled/missing, the existing solid-color fallback is unchanged
+- **Rendering** — HUD buttons draw through `NineSliceSprite`, keeping centered
+  labels, hit testing, hover behavior and text colors; hover/active uses the
+  hover image
+- **Editor** — Dialogue Buttons inspector gains Normal Image / Hover Image
+  nine-slice sections (texture, margins, modes, pixel snap/scale, canvas and
+  sliced previews) applied to all HUD buttons
+- **Tooling/docs** — `ui_hud_button_normal.png` / `ui_hud_button_hover.png`
+  (96×36, borders 16/16/12/12) added to the placeholder generator, sprite
+  standard and validator coverage; `docs/ui_theme.md` documents the exact
+  enabling values
+
 ### Added — Dialogue Text Layout & Main Menu Theme
 
 - **Dialogue / name box text settings** — optional `dialogueBox.text.*` and

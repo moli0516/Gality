@@ -45,6 +45,8 @@ Standard filenames:
 | Choice button | hover | `ui_choice_hover.png` |
 | Main menu button | normal | `ui_menu_button_normal.png` |
 | Main menu button | hover | `ui_menu_button_hover.png` |
+| Dialogue HUD button | normal | `ui_hud_button_normal.png` |
+| Dialogue HUD button | hover | `ui_hud_button_hover.png` |
 | Dialogue function button (optional) | normal | `ui_dialogue_button_normal.png` |
 | Dialogue function button (optional) | hover | `ui_dialogue_button_hover.png` |
 | Dialogue function button (optional) | active | `ui_dialogue_button_active.png` |
@@ -68,6 +70,8 @@ Source dimensions are in logical pixels (1×). Borders are
 | Choice hover (`ui_choice_hover.png`) | 256×96 | 40 / 40 / 15 / 15 | 176×66 | Gold or accent outline |
 | Main menu button normal (`ui_menu_button_normal.png`) | 240×72 | 32 / 32 / 24 / 24 | 176×24 | Optional `mainMenu.buttonsLarge/buttonsSmall.normalImage` |
 | Main menu button hover (`ui_menu_button_hover.png`) | 240×72 | 32 / 32 / 24 / 24 | 176×24 | Same size/borders as normal; hover outline |
+| Dialogue HUD button normal (`ui_hud_button_normal.png`) | 96×36 | 16 / 16 / 12 / 12 | 64×12 | `dialogueButtons.normalImage`; applies to all HUD buttons |
+| Dialogue HUD button hover (`ui_hud_button_hover.png`) | 96×36 | 16 / 16 / 12 / 12 | 64×12 | `dialogueButtons.hoverImage`; same size/borders as normal |
 | Dialogue button normal (`ui_dialogue_button_normal.png`) | 128×48 | 12 / 12 / 12 / 12 | 104×24 | Optional |
 | Dialogue button hover (`ui_dialogue_button_hover.png`) | 128×48 | 12 / 12 / 12 / 12 | 104×24 | Optional, same size as normal |
 | Dialogue button active (`ui_dialogue_button_active.png`) | 128×48 | 12 / 12 / 12 / 12 | 104×24 | Optional, same size as normal |

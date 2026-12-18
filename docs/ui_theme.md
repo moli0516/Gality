@@ -619,6 +619,50 @@ These are the small buttons in the bottom-right corner (AUTO, SKIP, LOG, etc.).
 | `fontSize` | Button text size |
 | `skipInterval` | Skip mode advance speed (seconds) |
 | Colors | Background and text colors |
+| `normalImage` | Optional nine-slice image for the normal HUD button background |
+| `hoverImage` | Optional nine-slice image for hovered (and active) HUD button background |
+
+### Nine-slice Images for HUD Buttons
+
+`normalImage` and `hoverImage` use the same nine-slice config structure as
+`choiceUI` and work as a group for all HUD buttons. They are optional and
+disabled by default, so existing files render exactly the same solid-color
+buttons. When an image is disabled or cannot be loaded, the solid rectangle
+fallback is used. Labels stay centered and hit testing is unchanged.
+
+To enable the standard HUD sprites (`96×36`, borders `16/16/12/12`), use:
+
+```json
+"dialogueButtons": {
+  "normalImage": {
+    "enabled": true,
+    "texturePath": "assets/ui/ui_hud_button_normal.png",
+    "left": 16,
+    "right": 16,
+    "top": 12,
+    "bottom": 12,
+    "edgeMode": "stretch",
+    "centerMode": "stretch",
+    "pixelSnap": true,
+    "pixelScale": 1.0
+  },
+  "hoverImage": {
+    "enabled": true,
+    "texturePath": "assets/ui/ui_hud_button_hover.png",
+    "left": 16,
+    "right": 16,
+    "top": 12,
+    "bottom": 12,
+    "edgeMode": "stretch",
+    "centerMode": "stretch",
+    "pixelSnap": true,
+    "pixelScale": 1.0
+  }
+}
+```
+
+The buttons have no separate pressed state; while a button is hovered or
+active (`AUTO` on / `SKIP` held), the hover image is drawn.
 
 ### Button IDs
 
