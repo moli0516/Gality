@@ -1,151 +1,148 @@
 {
-  "fonts": {
-    "default": "regular",
-    "available": {
-      "regular": "assets/fonts/font.ttf"
-    }
-  },
-  "dialogueBox": {
-    "posX": 80.0,
-    "posY": 700.0,
-    "width": 1760.0,
-    "height": 300.0,
-    "bgColor": [0, 0, 0, 215],
-    "borderColor": [255, 255, 255, 100],
-    "nameBoxPosX": 100.0,
-    "nameBoxPosY": 600.0,
-    "nameBoxWidth": 160.0,
-    "nameBoxHeight": 70.0,
-    "nameBoxBgColor": [40, 40, 90, 235],
-    "nameTextColor": [255, 220, 0, 255],
-    "dialogueTextColor": [255, 255, 255, 255],
-    "nameFontSize": 28,
-    "dialogueFontSize": 32,
-    "backgroundImage": {
-      "enabled": false,
-      "texturePath": "assets/ui/dialogue_box.png",
-      "left": 70,
-      "right": 70,
-      "top": 70,
-      "bottom": 70
+    "fonts": {
+        "default": "regular",
+        "available": {
+            "regular": "assets/fonts/font.ttf"
+        }
     },
-    "nameBoxImage": {
-      "enabled": false,
-      "texturePath": "assets/ui/name_box.png",
-      "left": 20,
-      "right": 20,
-      "top": 20,
-      "bottom": 20
-    }
-  },
-  "characterScaling": {
-    "single": 0.85,
-    "double": 0.78,
-    "triple": 0.70,
-    "bottomOffset": 0.0
-  },
-  "dialogueButtons": {
-    "enabled": true,
-    "position": "bottom-right",
-    "buttonWidth": 90.0,
-    "buttonHeight": 36.0,
-    "spacing": 8.0,
-    "fontSize": 14,
-    "skipInterval": 0.05,
-    "normalBgColor": [40, 45, 60, 220],
-    "hoverBgColor": [70, 90, 140, 240],
-    "activeBgColor": [100, 130, 200, 250],
-    "outlineColor": [80, 90, 110, 255],
-    "hoverOutlineColor": [140, 180, 255, 255],
-    "textColor": [220, 225, 235, 255],
-    "buttons": [
-      { "id": "auto",    "text": "AUTO", "enabled": true },
-      { "id": "skip",    "text": "SKIP", "enabled": true },
-      { "id": "backlog", "text": "LOG",  "enabled": true },
-      { "id": "save",    "text": "SAVE", "enabled": false },
-      { "id": "load",    "text": "LOAD", "enabled": false },
-      { "id": "hide",    "text": "HIDE", "enabled": true },
-      { "id": "menu",    "text": "MENU", "enabled": true }
-    ]
-  },
-  "choiceUI": {
-    "width": 1100.0,
-    "height": 90.0,
-    "spacing": 25.0,
-    "startY": 200.0,
-    "fontSize": 28,
-    "normalBgColor": [30, 30, 50, 240],
-    "hoverBgColor": [70, 70, 130, 255],
-    "normalOutlineColor": [100, 100, 180, 255],
-    "hoverOutlineColor": [255, 215, 0, 255],
-    "textColor": [255, 255, 255, 255],
-    "normalImage": {
-      "enabled": true,
-      "texturePath": "assets/ui/choice_normal.png",
-      "left": 40,
-      "right": 40,
-      "top": 15,
-      "bottom": 15
+    "dialogueBox": {
+        "posX": 80.0,
+        "posY": 700.0,
+        "width": 1760.0,
+        "height": 300.0,
+        "bgColor": [0, 0, 0, 215],
+        "borderColor": [255, 255, 255, 100],
+        "nameBoxPosX": 100.0,
+        "nameBoxPosY": 600.0,
+        "nameBoxWidth": 160.0,
+        "nameBoxHeight": 70.0,
+        "nameBoxBgColor": [40, 40, 90, 235],
+        "nameTextColor": [255, 220, 0, 255],
+        "dialogueTextColor": [255, 255, 255, 255],
+        "nameFontSize": 28,
+        "dialogueFontSize": 32,
+        "backgroundImage": {
+            "enabled": false,
+            "texturePath": "assets/ui/dialogue_box.png",
+            "left": 70,
+            "right": 70,
+            "top": 70,
+            "bottom": 70
+        },
+        "nameBoxImage": {
+            "enabled": false,
+            "texturePath": "assets/ui/name_box.png",
+            "left": 20,
+            "right": 20,
+            "top": 20,
+            "bottom": 20
+        }
     },
-    "hoverImage": {
-      "enabled": true,
-      "texturePath": "assets/ui/choice_hover.png",
-      "left": 50,
-      "right": 50,
-      "top": 15,
-      "bottom": 15
-    }
-  },
-  "notification": {
-    "enabled": true,
-    "maxActive": 3,
-    "slideDuration": 0.3,
-    "infoDuration": 3.0,
-    "chapterDuration": 3.5,
-
-    "corner": {
-      "width": 360.0,
-      "height": 70.0,
-      "heightWithSubtitle": 95.0,
-      "padding": 20.0,
-      "marginX": 40.0,
-      "marginY": 40.0,
-      "accentWidth": 4.0,
-      "titleFontSize": 18,
-      "subtitleFontSize": 14,
-      "titleOffsetX": 20.0,
-      "titleOffsetY": 12.0,
-      "subtitleOffsetX": 20.0,
-      "subtitleOffsetY": 42.0,
-      "bgColor": [15, 18, 24, 240],
-      "titleColor": [255, 255, 255, 255],
-      "subtitleColor": [180, 185, 200, 255],
-      "infoAccentColor": [100, 149, 237, 255],
-      "successAccentColor": [80, 220, 120, 255],
-      "warningAccentColor": [255, 200, 80, 255],
-      "errorAccentColor": [240, 80, 80, 255]
+    "characterScaling": {
+        "single": 0.85,
+        "double": 0.78,
+        "triple": 0.7,
+        "bottomOffset": 0.0
     },
-
-    "chapter": {
-      "overlayColor": [0, 0, 0, 180],
-      "titleFontSize": 56,
-      "subtitleFontSize": 28,
-      "titleColor": [255, 215, 0, 255],
-      "subtitleColor": [220, 225, 235, 255],
-      "titleCenterY": 0.4,
-      "subtitleOffsetY": 80.0,
-      "lineWidth": 400.0,
-      "lineHeight": 2.0,
-      "lineOffsetY": -30.0,
-      "lineColor": [255, 215, 0, 200]
+    "dialogueButtons": {
+        "enabled": true,
+        "position": "bottom-right",
+        "buttonWidth": 90.0,
+        "buttonHeight": 36.0,
+        "spacing": 8.0,
+        "fontSize": 14,
+        "skipInterval": 0.05,
+        "normalBgColor": [40, 45, 60, 220],
+        "hoverBgColor": [70, 90, 140, 240],
+        "activeBgColor": [100, 130, 200, 250],
+        "outlineColor": [80, 90, 110, 255],
+        "hoverOutlineColor": [140, 180, 255, 255],
+        "textColor": [220, 225, 235, 255],
+        "buttons": [
+            { "id": "auto", "text": "AUTO", "enabled": true },
+            { "id": "skip", "text": "SKIP", "enabled": true },
+            { "id": "backlog", "text": "LOG", "enabled": true },
+            { "id": "save", "text": "SAVE", "enabled": false },
+            { "id": "load", "text": "LOAD", "enabled": false },
+            { "id": "hide", "text": "HIDE", "enabled": true },
+            { "id": "menu", "text": "MENU", "enabled": true }
+        ]
     },
-
-    "sound": {
-      "info": "click",
-      "success": "cg_unlock",
-      "warning": "click",
-      "error": "error",
-      "chapter": "transition"
+    "choiceUI": {
+        "width": 1100.0,
+        "height": 90.0,
+        "spacing": 25.0,
+        "startY": 200.0,
+        "fontSize": 28,
+        "normalBgColor": [30, 30, 50, 240],
+        "hoverBgColor": [70, 70, 130, 255],
+        "normalOutlineColor": [100, 100, 180, 255],
+        "hoverOutlineColor": [255, 215, 0, 255],
+        "textColor": [255, 255, 255, 255],
+        "normalImage": {
+            "enabled": true,
+            "texturePath": "assets/ui/choice_normal.png",
+            "left": 40,
+            "right": 40,
+            "top": 15,
+            "bottom": 15
+        },
+        "hoverImage": {
+            "enabled": true,
+            "texturePath": "assets/ui/choice_hover.png",
+            "left": 50,
+            "right": 50,
+            "top": 15,
+            "bottom": 15
+        }
+    },
+    "notification": {
+        "enabled": true,
+        "maxActive": 3,
+        "slideDuration": 0.3,
+        "infoDuration": 3.0,
+        "chapterDuration": 3.5,
+        "corner": {
+            "width": 360.0,
+            "height": 70.0,
+            "heightWithSubtitle": 95.0,
+            "padding": 20.0,
+            "marginX": 40.0,
+            "marginY": 40.0,
+            "accentWidth": 4.0,
+            "titleFontSize": 18,
+            "subtitleFontSize": 14,
+            "titleOffsetX": 20.0,
+            "titleOffsetY": 12.0,
+            "subtitleOffsetX": 20.0,
+            "subtitleOffsetY": 42.0,
+            "bgColor": [15, 18, 24, 240],
+            "titleColor": [255, 255, 255, 255],
+            "subtitleColor": [180, 185, 200, 255],
+            "infoAccentColor": [100, 149, 237, 255],
+            "successAccentColor": [80, 220, 120, 255],
+            "warningAccentColor": [255, 200, 80, 255],
+            "errorAccentColor": [240, 80, 80, 255]
+        },
+        "chapter": {
+            "overlayColor": [0, 0, 0, 180],
+            "titleFontSize": 56,
+            "subtitleFontSize": 28,
+            "titleColor": [255, 215, 0, 255],
+            "subtitleColor": [220, 225, 235, 255],
+            "titleCenterY": 0.4,
+            "subtitleOffsetY": 80.0,
+            "lineWidth": 400.0,
+            "lineHeight": 2.0,
+            "lineOffsetY": -30.0,
+            "lineColor": [255, 215, 0, 200]
+        },
+        "sound": {
+            "info": "click",
+            "success": "cg_unlock",
+            "warning": "click",
+            "error": "error",
+            "chapter": "transition"
+        }
     }
-  }
 }

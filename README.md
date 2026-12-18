@@ -347,20 +347,23 @@ The compiler will flag dangling pointers, duplicate node IDs, and mismatched ric
 
 ## 🛠️ Development Workflow
 
-**Gality does not ship with a GUI editor. You don't need one.**
+**Gality does not ship with a GUI story editor. You don't need one.**
 
 Your IDE is **VS Code** with the official `gality-language-support` extension.
+Dev builds also include an optional, narrowly scoped **UI theme editor** (**F3**)
+for tweaking `ui_theme.json` with live preview — see
+[docs/ui_editor.md](docs/ui_editor.md). It is not included in Release builds.
 
 | Task | Tool |
 |---|---|
 | Write story | VS Code + `.gality` DSL |
-| Configure UI | VS Code + `ui_theme.json` |
+| Configure UI | VS Code + `ui_theme.json`, or Dev-only UI theme editor (**F3**) |
 | Build & run | `build_dev.bat` |
 | Debug variables | **F1** DebugOverlay |
 | Inspect story graph | **F2** NodeGraphViewer |
 | Version control | Git (VS Code built-in) |
 
-### Why No Built-in Editor?
+### Why No Built-in Story Editor?
 
 Because we'd rather not build one. Building an editor means:
 
@@ -425,6 +428,7 @@ Instead, we extend VS Code and expose runtime debugging tools.
 | **Escape** | Settings / Close modal |
 | **F1 / `~`** | DebugOverlay (Blackboard, Node Jumper, Diagnostics) |
 | **F2** | NodeGraphViewer (DAG tree + live inspector) |
+| **F3** | Dev-only UI theme editor (`ui_theme.json`, live preview) |
 | **F5 / F9** | Quick Save / Quick Load |
 | **K** | Test screen shake |
 | **F12** | Screenshot |

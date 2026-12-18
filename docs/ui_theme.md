@@ -706,23 +706,20 @@ Disabled buttons are simply not rendered.
 
 ---
 
-## 12. Hot Reload (Dev Build)
+## 12. Dev Build Workflow (Loose File + UI Editor)
 
-In **dev builds** (`build_dev.bat`), you can hot-reload `ui_theme.json`:
+In **dev builds** (`build_dev.bat`), Gality reads
+`assets/config/ui_theme.json` from the **loose file first** (falling back to
+`data.pak` if the loose file is missing). The log prints which source was used.
 
-1. Open `assets/config/ui_theme.json` in VS Code
-2. Edit and save
-3. In-game: Press **F1** to open DebugOverlay
-4. Click **Reload Theme**
+- **Fastest iteration**: press **F3** to open the Dev-only UI theme editor,
+  edit with the live preview, and press **Ctrl/Cmd+S**. The editor writes the
+  loose `ui_theme.json` and reloads the live game UI immediately. See
+  [UI Theme Editor](ui_editor.md).
+- **Editing in VS Code**: save the file and restart the dev build to reload it.
 
-**Note**: Hot reload is only available in dev builds. The product build
-requires a restart.
-
-**For faster iteration**:
-- Keep the game running
-- Edit `ui_theme.json`
-- Press F1 → Reload
-- See changes immediately
+**Note**: Release builds still read `ui_theme.json` from `data.pak`, so run
+`gality_packer` and restart for Release packages.
 
 ---
 
@@ -730,14 +727,17 @@ requires a restart.
 
 ### "My UI changes don't appear"
 
-**Cause**: `ui_theme.json` is packed into `data.pak`.
+**Cause**: Release builds read `ui_theme.json` from `data.pak`; a running dev
+build also only loads the loose file at startup unless you save through the
+theme editor.
 
 **Fix**:
+- In a **dev build**, save via the F3 UI theme editor (live reload), or restart
+  the dev build after editing the loose file.
+- For **Release / packaging**, repack and restart:
 ```bash
 python -m devtools.scripts.gality_packer assets data.pak
 ```
-
-Then restart.
 
 ### "My nine-slice image looks stretched"
 

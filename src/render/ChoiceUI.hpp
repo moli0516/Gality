@@ -27,6 +27,7 @@ struct OptionButton {
 class ChoiceUI {
 private:
     std::vector<OptionButton> buttons;
+    std::vector<ChoiceOption> lastOptions;
     const sf::Font* fontPtr = nullptr;
     ChoiceUIStyle style;
 
@@ -80,9 +81,14 @@ public:
             hoverTexture = loadTexture(style.hoverImage.texturePath);
             if (!hoverTexture) style.hoverImage.enabled = false;
         }
+
+        if (!lastOptions.empty()) {
+            setChoices(lastOptions);
+        }
     }
 
     void setChoices(const std::vector<ChoiceOption>& options) {
+        lastOptions = options;
         buttons.clear();
 
         if (!fontPtr) {

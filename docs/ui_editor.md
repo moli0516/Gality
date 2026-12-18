@@ -1,0 +1,164 @@
+# Dev-only UI Theme Editor
+
+Gality includes an optional **visual theme editor** for `assets/config/ui_theme.json`.
+It is built with SFML 3.x and the engine's native vector UI style — no third-party
+GUI framework is used.
+
+> **This is not a story editor.** Story authoring stays in VS Code + the `.gality` DSL.
+> The theme editor only edits `ui_theme.json` and is intended to make visual UI
+> tweaking faster during development.
+
+---
+
+## Availability
+
+- **Dev builds only** (`GALITY_DEV_BUILD` defined, e.g. `build_dev.bat`).
+  Release builds do not compile or link any editor code.
+- **Disabled inside the macOS `.app` bundle.** The bundle is Release-only and
+  read-only; run the Dev binary from the repository root instead.
+- Run from the repository root so the loose `assets/` directory is available.
+
+In Dev builds, `assets/config/ui_theme.json` is read from the **loose file**
+first, falling back to `data.pak` if the loose file is missing. The log prints
+which source was used.
+
+---
+
+## Opening the Editor
+
+Press **F3** while the game is running.
+
+- The editor opens as a full-screen overlay in the 1920×1080 design space.
+- Press **F3** again to close it. If there are unsaved changes, a
+  **Save / Discard / Cancel** confirmation modal appears.
+- The same confirmation modal appears when quitting the application with
+  unsaved changes.
+
+Layout:
+
+| Area | Contents |
+|---|---|
+| Left | Element list |
+| Center | Live preview (real DialogueBox, ChoiceUI, dialogue buttons, notifications) |
+| Right | Property inspector |
+| Bottom | Status bar (path, unsaved marker, validation errors, hints) |
+
+---
+
+## What You Can Edit
+
+- **Preview** — choose a background from `assets/bg`.
+- **Dialogue Box** — position, size, background/border/text colors, font size,
+  font, text shadow, text outline, background nine-slice image.
+- **Name Box** — position, size, colors, font size, font, nine-slice image.
+- **Choice UI** — width, height, spacing, start Y, font size, colors, normal/hover
+  nine-slice images.
+- **Dialogue Buttons** — enabled flag, position, button size, spacing, font size,
+  skip interval, colors, and the **buttons list** (add, remove, reorder, edit
+  label, toggle enabled).
+- **Notification Corner / Chapter / Settings** — sizes, offsets, colors, accents,
+  font sizes, durations, sound names (from `assets/config/ui_sounds.json`).
+- **Character Scaling** — `single`, `double`, `triple`, `bottomOffset`.
+- **Fonts** — default font name (fonts are listed from `fonts.available`).
+
+Optional keys absent from the current file (for example `dialogueBox.textShadow`,
+`dialogueBox.textOutline`, `dialogueBox.dialogueFont`, `dialogueBox.nameFont`)
+are created only when you edit them.
+
+---
+
+## Inspector Widgets
+
+- **Number field** — drag horizontally to scrub, or click to type a value
+  (Enter/Tab commits, Esc cancels).
+- **Color picker** — click the swatch to expand RGBA sliders; edit the hex field
+  (`#RRGGBB` or `#RRGGBBAA`) directly.
+- **Dropdown** — fonts, notification sounds, and textures from `assets/ui`.
+- **Checkbox** — enabled flags, text shadow/outline toggles.
+- **Text field** — button labels.
+- **Nine-slice editor** — texture preview with draggable left/right/top/bottom
+  margin handles.
+
+---
+
+## Direct Manipulation on the Preview
+
+The preview renders the real UI classes using the in-memory theme, so edits
+appear immediately.
+
+- **Click** an element to select it (also selects it in the left list).
+- **Drag** inside the selection to move it.
+- **Drag a handle** to resize it.
+- **Hold Shift** while dragging to lock to one axis.
+- **Arrow keys** nudge the selected element by 1 px (**Shift = 10 px**).
+- **Snap to grid** — toggle the `Snap 8px` checkbox in the preview header
+  (enabled by default).
+- **Esc** deselects.
+
+Supported direct-manipulation elements:
+
+| Element | Move | Resize |
+|---|---|---|
+| Dialogue Box | yes | yes |
+| Name Box | yes | yes |
+| Choice UI | vertical (`startY`) | width / height |
+| Dialogue Buttons | no | button width / height |
+| Notification Corner | yes (`marginX` / `marginY`) | width / height |
+
+Other elements are edited through the inspector.
+
+All drags and nudges write through `ThemeDocument`; **one drag gesture is one
+undo step**.
+
+---
+
+## Shortcuts
+
+| Action | Shortcut |
+|---|---|
+| Toggle editor | **F3** |
+| Save | **Ctrl+S** / **Cmd+S** |
+| Undo | **Ctrl+Z** / **Cmd+Z** |
+| Redo | **Ctrl+Shift+Z** / **Cmd+Shift+Z** |
+| Deselect / cancel field | **Esc** |
+| Commit field | **Enter** / **Tab** |
+| Nudge selected element | **Arrow keys** (Shift = 10 px) |
+
+---
+
+## Saving and Validation
+
+- Saving writes pretty-printed JSON (4-space indent) to
+  `assets/config/ui_theme.json` **atomically** (temporary file, then rename).
+- One backup is kept as `assets/config/ui_theme.json.bak`.
+- Unknown keys, key order, and untouched values are preserved. Loading and
+  saving without edits produces a byte-identical file.
+- Before writing, values are validated:
+  - colors are 3–4 integers in `0..255`;
+  - sizes are `> 0`;
+  - nine-slice margins are `>= 0`;
+  - `texturePath` exists under `assets/`.
+- Invalid values block saving and show the errors in the status bar / modal.
+- After a successful save, the editor reloads the theme into the live game UI
+  so you can see the result without restarting.
+
+> Saving updates the loose file only. **Release packaging still requires the
+> packer** (`gality_packer`); the normal build scripts already run it.
+
+---
+
+## Limitations
+
+- Not compiled or linked into Release builds.
+- Disabled inside the macOS `.app` bundle.
+- Not a story/script editor; `.gality` files remain VS Code-authored.
+- Saving edits the loose `assets/config/ui_theme.json`; run `gality_packer`
+  before producing a Release package.
+- The editor's live reload applies theme values directly. In normal startup,
+  `settings.json` text settings (font size, shadow/outline toggles, box opacity)
+  still override the theme.
+- Adding a new font entry loads it live; replacing the file behind an already
+  loaded font name requires a restart.
+- The preview uses sample text (including CJK) and three sample choices; it is
+  not a full story preview.
+- Only one backup (`.bak`) is maintained.

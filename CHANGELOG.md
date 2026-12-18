@@ -16,6 +16,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Optional DMG** — `./build_game.sh --dmg` or `MAKE_DMG=1`
 - **Optional signing identity** — `CODESIGN_IDENTITY` env var (default ad-hoc)
 
+### Added — Dev-only UI Theme Editor
+
+- **Visual theme editor (F3)** for `assets/config/ui_theme.json`, compiled only in Dev builds
+  - Live preview using the real `DialogueBox`, `ChoiceUI` and `NotificationUI` classes
+  - Inspector widgets: number scrub/typed fields, RGBA + hex color picker, dropdowns,
+    checkboxes, text fields, nine-slice margin editor, dialogue button list
+  - Direct manipulation on the preview: select, drag move, resize handles, Shift axis
+    lock, arrow-key nudge (1 px, Shift = 10 px), optional 8 px snap-to-grid
+  - Undo/redo history, dirty marker, Save / Discard / Cancel confirmation modal
+  - Atomic save with `.bak` backup, validation, unknown-key and key-order preservation
+  - Live reload of the real game UI after save
+  - Dev builds prefer the loose `ui_theme.json`; Release builds are unchanged
+  - Disabled inside the macOS `.app` bundle
+- **Docs**: [docs/ui_editor.md](docs/ui_editor.md)
+
 ### Plannedg
 
 - **Character layered parts** — blink, mouth, expression controllers

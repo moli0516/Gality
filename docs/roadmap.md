@@ -211,12 +211,15 @@ These features have been considered and **rejected**.
 significant architectural changes (touch input, mobile GPUs, app stores).
 Not aligned with the project's focus.
 
-#### GUI Editor
-**Reason**: Violates the "no GUI-first design" principle. VS Code + debug
-tools are the editor. See [README § Design Philosophy](../README.md#-design-philosophy).
+#### GUI Story / Script Editor
+**Reason**: Violates the "no GUI-first design" principle. VS Code + the
+`.gality` DSL remain the story authoring workflow. (A Dev-only visual theme
+editor for `ui_theme.json` is a narrowly scoped theme tweaking tool, not a
+story editor — see [UI Theme Editor](ui_editor.md).) See
+[README § Design Philosophy](../README.md#-design-philosophy).
 
 #### Node-based Script Editor
-**Reason**: Same as GUI editor. `.gality` DSL is the authoring format.
+**Reason**: Same as the GUI story editor. `.gality` DSL is the authoring format.
 
 #### 3D Rendering
 **Reason**: Gality is a 2D visual novel engine. 3D rendering is out of scope.
