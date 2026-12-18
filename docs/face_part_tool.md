@@ -129,3 +129,38 @@ One optional CLI smoke test is skipped unless the ML dependencies and `assets/ch
 ```bash
 ~/gality_venvs/face_parts/bin/python devtools/tests/test_detect_face_parts.py
 ```
+
+## Procedural placeholder parts
+
+`devtools/scripts/gen_procedural_face_parts.py` creates simple placeholder blink and mouth-open PNG part layers for characters whose detector result is usable. It is a **procedural drawing script using Pillow and numpy only**. It is **not** a generative AI or diffusion model, and it adds no ML dependencies.
+
+Run the detector first with `--strict` into a temporary directory, then run the procedural tool:
+
+```bash
+~/gality_venvs/face_parts/bin/python devtools/scripts/detect_face_parts.py \
+  assets/characters/senior_normal.png \
+  --out-dir /tmp/gality_face_parts/senior_normal --strict
+
+python3 devtools/scripts/gen_procedural_face_parts.py \
+  assets/characters/senior_normal.png \
+  --parts-json /tmp/gality_face_parts/senior_normal/parts.json \
+  --out-dir assets/characters \
+  [--force] [--mouth-open-ratio 0.5] [--preview-dir DIR]
+```
+
+The tool reads the 28 landmarks and mask PNGs recorded by `detect_face_parts.py`. It refuses to run when `parts.json` has `usable_for_parts` not equal to `true`, and refuses to overwrite an existing output unless `--force` is supplied. It does not modify the base image or any existing input.
+
+Output naming convention (full base canvas size, RGBA, transparent outside the drawn region; clipped to the detector masks):
+
+- `<base stem>_blink.png`: eye-region skin fill with a curved closed-eye line and small outer lash flick, using colors sampled from the base image. `eye_left_mask.png` and `eye_right_mask.png` clip the corresponding eyes.
+- `<base stem>_mouth_open.png`: open-mouth interior with darker red-brown shading, a lighter tongue ellipse, and a thin upper-lip line. Width follows the detected mouth width; open height is `--mouth-open-ratio` times mouth width (default `0.5`). `mouth_open_mask.png` clips it.
+
+An optional `--preview-dir DIR` writes verification previews outside the repository: `base_crop.png`, `blink_composite.png`, `mouth_composite.png`, and `compare.png` (side-by-side 3x face crops with labels).
+
+Limitations:
+
+- Hair strands crossing an eye or mouth will be covered by the procedural fill; the tool does not erase hair strands outside the eye/mouth polygons.
+- **Glasses are unsupported.** Glasses frames can be overwritten or confused by the eye fill and closed-eye line; do not run this tool for characters such as `president_normal.png` without expecting cleanup work.
+- Characters with unusable detection results should not use these parts. For example, `senior_corrupt.png` has `review` mouth/mouth-open regions and should be rejected rather than run.
+- The result is a simple placeholder look (flat skin fill, simple curved lash line, simple mouth shape), suitable for demos and engine tests but not final art. Hand-drawn parts are recommended for final character art.
+- This tool produces only placeholder PNG parts; it does not generate or alter final artwork.
