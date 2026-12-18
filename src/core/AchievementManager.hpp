@@ -7,6 +7,7 @@
 #include <iostream>
 #include <filesystem>
 #include "ConfigManager.hpp"
+#include "ResourcePath.hpp"
 
 // ============================================================================
 // Achievement — 單一成就
@@ -30,7 +31,7 @@ public:
     static void load() {
         if (!ConfigManager::config.features.enableAchievements) return;
 
-        std::ifstream file(savePath);
+        std::ifstream file(ResourcePath::writable(savePath));
         if (!file.is_open()) {
             std::cout << "[Achievement] No save file, starting fresh." << std::endl;
             return;
@@ -72,8 +73,8 @@ public:
             }
             j["achievements"] = arr;
 
-            std::filesystem::create_directories("saves");
-            std::ofstream file(savePath);
+            std::filesystem::create_directories(ResourcePath::writable("saves"));
+            std::ofstream file(ResourcePath::writable(savePath));
             if (file.is_open()) {
                 file << j.dump(4);
             }

@@ -96,12 +96,60 @@ if (EMSCRIPTEN)
 endif()
 
 # ============================================================================
-# macOS 建置後複製 assets
+# macOS：App Bundle / 資源 / rpath
 # ============================================================================
 if (APPLE AND NOT EMSCRIPTEN)
-    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
+    # 最低系統版本（預設 11.0）
+    if (NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version" FORCE)
+    endif()
+
+    # 讓 bundle 內 dylib 可透過 @executable_path/../Frameworks 解析
+    set_target_properties(${PROJECT_NAME} PROPERTIES
+        BUILD_WITH_INSTALL_RPATH TRUE
+        INSTALL_RPATH "@executable_path/../Frameworks"
     )
+
+    set(GALITY_BUNDLE_IDENTIFIER "com.gality.engine")
+    set(GALITY_APP_VERSION "0.3.0")
+
+    if (GALITY_DEV_BUILD)
+        # 開發版：維持原本的扁平二進位 + 鬆散 assets 目錄
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+            "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
+        )
+    else()
+        # 發行版：產生 Gality.app
+        set_target_properties(${PROJECT_NAME} PROPERTIES
+            MACOSX_BUNDLE TRUE
+            OUTPUT_NAME "Gality"
+            MACOSX_BUNDLE_BUNDLE_NAME "Gality"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "${GALITY_BUNDLE_IDENTIFIER}"
+            MACOSX_BUNDLE_BUNDLE_VERSION "${GALITY_APP_VERSION}"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "${GALITY_APP_VERSION}"
+        )
+
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in"
+            "${CMAKE_CURRENT_BINARY_DIR}/Gality-Info.plist"
+            @ONLY
+        )
+        set_target_properties(${PROJECT_NAME} PROPERTIES
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Gality-Info.plist"
+        )
+
+        # 資源：data.pak 與圖示（若於 configure 時已存在，由 build 時放入 Resources）
+        if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data.pak")
+            set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/data.pak"
+                PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+            target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data.pak")
+        endif()
+        if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Gality.icns")
+            set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Gality.icns"
+                PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+            target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Gality.icns")
+        endif()
+    endif()
 endif()

@@ -4,6 +4,7 @@
 #include <string>
 #include <unordered_map>
 #include <iostream>
+#include "ResourcePath.hpp"
 
 class GalleryProgress {
 public:
@@ -11,7 +12,7 @@ public:
     inline static std::string savePath = "saves/gallery_progress.json";
 
     static void load() {
-        std::ifstream file(savePath);
+        std::ifstream file(ResourcePath::writable(savePath));
         if (!file.is_open()) {
             std::cout << "[GalleryProgress] No progress file, starting fresh" << std::endl;
             return;
@@ -36,7 +37,7 @@ public:
             nlohmann::json j;
             j["unlocked"] = unlocked;
 
-            std::ofstream file(savePath);
+            std::ofstream file(ResourcePath::writable(savePath));
             if (file.is_open()) {
                 file << j.dump(4);
                 std::cout << "[GalleryProgress] Saved " << unlocked.size() << " entries" << std::endl;

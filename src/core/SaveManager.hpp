@@ -12,6 +12,7 @@
 #include <sstream>
 #include "Blackboard.hpp"
 #include "SafeTime.hpp"
+#include "ResourcePath.hpp"
 #include "../story/StoryNode.hpp"
 
 using json = nlohmann::json;
@@ -68,10 +69,11 @@ public:
                 saveJson["activeSlot"] = nullptr;
             }
 
-            std::ofstream file(filePath);
+            std::filesystem::path outPath = ResourcePath::writable(filePath);
+            std::ofstream file(outPath);
             if (!file.is_open()) return false;
             file << saveJson.dump(4);
-            std::cout << "[SaveManager] Saved: " << filePath << std::endl;
+            std::cout << "[SaveManager] Saved: " << outPath.string() << std::endl;
             return true;
         } catch (const std::exception& e) {
             std::cerr << "[SaveManager] Save failed: " << e.what() << std::endl;
@@ -81,7 +83,7 @@ public:
 
     static bool loadGame(const std::string& filePath, SaveSnapshot& outSnapshot) {
         try {
-            std::ifstream file(filePath);
+            std::ifstream file(ResourcePath::writable(filePath));
             if (!file.is_open()) return false;
 
             json saveJson;

@@ -7,6 +7,7 @@
 #include <vector>
 #include <unordered_map>
 #include "AssetPack.hpp"
+#include "ResourcePath.hpp"
 
 // ============================================================================
 // 視窗設定
@@ -136,7 +137,33 @@ public:
     inline static EngineConfig config;
     inline static std::string configPath = "assets/config/settings.json";
 
+    // Bundle 模式：使用者設定檔位置為 ~/Library/Application Support/Gality/settings.json；
+    // 非 bundle 模式：維持原本 CWD 相對路徑 assets/config/settings.json。
+    static std::string writableConfigPath() {
+        if (ResourcePath::inBundle) {
+            return ResourcePath::writableStr("settings.json");
+        }
+        return configPath;
+    }
+
     static void load() {
+        // Bundle 模式：優先讀取使用者在 Application Support 的設定，
+        // 找不到時才回退到 pak 的預設值。非 bundle 模式維持原行為。
+        if (ResourcePath::inBundle) {
+            std::ifstream userFile(writableConfigPath());
+            if (userFile.is_open()) {
+                try {
+                    nlohmann::json j;
+                    userFile >> j;
+                    parseJson(j);
+                    std::cout << "[ConfigManager] Settings loaded from Application Support." << std::endl;
+                    return;
+                } catch (const std::exception& e) {
+                    std::cerr << "[ConfigManager] Load error: " << e.what() << std::endl;
+                }
+            }
+        }
+
         std::string payload;
         if (AssetPack::readTextFile(configPath, payload, "data.pak")) {
             try {
@@ -170,15 +197,15 @@ public:
         try {
             nlohmann::json j = toJson();
 
-            // 確保目錄存在
-            std::filesystem::path p(configPath);
+            // 確保目錄存在（bundle 內改寫到 Application Support/settings.json）
+            std::filesystem::path p = writableConfigPath();
             if (p.has_parent_path()) {
                 std::filesystem::create_directories(p.parent_path());
             }
 
-            std::ofstream file(configPath);
+            std::ofstream file(p);
             if (!file.is_open()) {
-                std::cerr << "[ConfigManager] Failed to open for writing: " << configPath << std::endl;
+                std::cerr << "[ConfigManager] Failed to open for writing: " << p.string() << std::endl;
                 return;
             }
             file << j.dump(4);

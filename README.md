@@ -258,6 +258,24 @@ The Dev build will:
 3. Build `Gality.exe` (RelWithDebInfo)
 4. Assemble standalone bundle in `.\dist-dev\`
 
+### One-Click Build (macOS)
+
+```bash
+./build_game.sh          # Produce dist/Gality.app (Release, ad-hoc signed)
+./build_game.sh --dmg    # Also create dist/Gality-<version>-macOS-<arch>.dmg
+```
+
+The release build produces a self-contained `dist/Gality.app` bundle — double-click it
+in Finder or run `open dist/Gality.app`. All Homebrew dylibs are bundled and relinked,
+so no Homebrew paths are required at runtime. Saves, settings and screenshots go to
+`~/Library/Application Support/Gality/`.
+
+Optional environment variables:
+
+- `ARCH` — target architecture (`arm64`, `x86_64`, or `universal`; default `uname -m`)
+- `MAKE_DMG=1` — same as `--dmg`
+- `CODESIGN_IDENTITY` — signing identity (default ad-hoc `-`)
+
 ---
 
 ## 🖥️ Platform Support
@@ -265,9 +283,9 @@ The Dev build will:
 | Platform | Status | Notes |
 |---|---|---|
 | **Windows 10/11** | ✅ Tested | MSVC 2022, vcpkg |
-| **macOS (Apple Silicon)** | ✅ Tested | Homebrew SFML 3.x |
+| **macOS (Apple Silicon)** | ✅ Tested | Homebrew SFML 3.x; `dist/Gality.app` bundle |
 | **macOS (Intel)** | ⚠️ Untested | Should work, no test report |
-| **Linux (Ubuntu 22.04+)** | ⚠️ Untested | `build_game.sh` provided |
+| **Linux (Ubuntu 22.04+)** | ⚠️ Untested | `build_game.sh` provided (flat `dist/` output) |
 | **WebAssembly** | 🚧 Planned | Awaiting SFML Emscripten support |
 | **iOS / Android** | ❌ Not planned | Desktop-first engine |
 
