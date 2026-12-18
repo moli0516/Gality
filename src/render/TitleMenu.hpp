@@ -54,6 +54,8 @@ struct MenuButtonConfig {
     sf::Color hoverTextColor{255, 255, 255, 255};
     sf::Color pressedTextColor{255, 255, 255, 255};
 
+    std::string group; // "buttonsLarge" / "buttonsSmall" when built from ui_theme mainMenu
+
     NineSliceConfig normalImage;
     NineSliceConfig hoverImage;
 };
@@ -620,7 +622,8 @@ private:
     }
 
     static void appendThemeGroupButtons(std::vector<MenuButtonConfig>& out,
-                                        const MenuButtonGroupStyle& group) {
+                                        const MenuButtonGroupStyle& group,
+                                        const std::string& groupName) {
         const int count = static_cast<int>(group.buttons.size());
         if (count <= 0) return;
 
@@ -677,6 +680,7 @@ private:
             if (entry.hasHoverTextColor) cfg.hoverTextColor = entry.hoverTextColor;
             if (entry.hasPressedTextColor) cfg.pressedTextColor = entry.pressedTextColor;
 
+            cfg.group = groupName;
             cfg.normalImage = group.normalImage;
             cfg.hoverImage = group.hoverImage;
             out.push_back(std::move(cfg));
@@ -688,6 +692,38 @@ public:
 
     void setSFXCallback(std::function<void(const std::string&)> cb) {
         onSFXCallback = cb;
+    }
+
+    sf::FloatRect getTitleBounds() const {
+        return titleText ? titleText->getGlobalBounds() : sf::FloatRect();
+    }
+    sf::FloatRect getSubtitleBounds() const {
+        return subtitleText ? subtitleText->getGlobalBounds() : sf::FloatRect();
+    }
+    sf::FloatRect getVersionBounds() const {
+        return versionText ? versionText->getGlobalBounds() : sf::FloatRect();
+    }
+    sf::FloatRect getButtonGroupBounds(const std::string& group) const {
+        bool any = false;
+        float left = 0.0f, top = 0.0f, right = 0.0f, bottom = 0.0f;
+        for (const auto& btn : buttons) {
+            if (btn.config.group != group) continue;
+            const sf::FloatRect b = btn.shape.getGlobalBounds();
+            if (!any) {
+                left = b.position.x;
+                top = b.position.y;
+                right = b.position.x + b.size.x;
+                bottom = b.position.y + b.size.y;
+                any = true;
+            } else {
+                left = std::min(left, b.position.x);
+                top = std::min(top, b.position.y);
+                right = std::max(right, b.position.x + b.size.x);
+                bottom = std::max(bottom, b.position.y + b.size.y);
+            }
+        }
+        if (!any) return sf::FloatRect();
+        return sf::FloatRect(sf::Vector2f(left, top), sf::Vector2f(right - left, bottom - top));
     }
 
     // ========================================================================
@@ -746,7 +782,7 @@ public:
     // ========================================================================
     // 套用 ui_theme.json 的 optional mainMenu 區段
     // ========================================================================
-    void applyMainMenuStyle(const MainMenuStyle& style) {
+    void applyMainMenuStyle(const MainMenuStyle& style, bool log = true) {
         themeStyle = style;
         hasThemeStyle = style.defined;
         if (hasThemeStyle) {
@@ -754,8 +790,8 @@ public:
             subtitleConfig = toMenuTextConfig(style.subtitle);
             versionConfig = toMenuTextConfig(style.version);
             buttonConfigs.clear();
-            appendThemeGroupButtons(buttonConfigs, style.buttonsLarge);
-            appendThemeGroupButtons(buttonConfigs, style.buttonsSmall);
+            appendThemeGroupButtons(buttonConfigs, style.buttonsLarge, "buttonsLarge");
+            appendThemeGroupButtons(buttonConfigs, style.buttonsSmall, "buttonsSmall");
         } else if (legacyConfigSaved) {
             titleConfig = legacyTitleConfig;
             subtitleConfig = legacySubtitleConfig;
@@ -763,9 +799,11 @@ public:
             buttonConfigs = legacyButtonConfigs;
         }
         rebuildWidgets();
-        std::cout << "[TitleMenu] Applied mainMenu theme: "
-                  << (hasThemeStyle ? "ui_theme.json" : "title_menu.json defaults")
-                  << std::endl;
+        if (log) {
+            std::cout << "[TitleMenu] Applied mainMenu theme: "
+                      << (hasThemeStyle ? "ui_theme.json" : "title_menu.json defaults")
+                      << std::endl;
+        }
     }
 
     bool hasMainMenuTheme() const { return hasThemeStyle; }

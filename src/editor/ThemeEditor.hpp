@@ -22,6 +22,7 @@
 #include "../render/ChoiceUI.hpp"
 #include "../render/DialogueBox.hpp"
 #include "../render/NotificationUI.hpp"
+#include "../render/TitleMenu.hpp"
 #include "../render/NineSliceGeometry.hpp"
 #include "../render/UItheme.hpp"
 #include "ThemeDocument.hpp"
@@ -42,6 +43,7 @@ private:
         Dropdown,
         NineSliceCanvas,
         ButtonEntry,
+        MainMenuButtonEntry,
         ActionButton
     };
 
@@ -91,7 +93,13 @@ private:
         Number,
         Hex,
         Text,
-        ButtonText
+        ButtonText,
+        MainMenuButtonText
+    };
+
+    enum class PreviewScene {
+        GameUI,
+        MainMenu
     };
 
     enum class HandleKind {
@@ -130,6 +138,7 @@ private:
     const sf::Font* fontPtr = nullptr;
 
     // Preview
+    PreviewScene previewScene = PreviewScene::GameUI;
     sf::RenderTexture previewBuffer;
     bool previewBufferReady = false;
     bool previewNeedsRebuild = true;
@@ -139,6 +148,10 @@ private:
     ChoiceUI previewChoiceUI;
     NotificationUI previewCornerNotification;
     NotificationUI previewChapterNotification;
+    TitleMenu previewTitleMenu;
+    bool previewTitleMenuReady = false;
+    sf::FloatRect sceneGameRect;
+    sf::FloatRect sceneMenuRect;
     sf::Texture previewBackgroundTexture;
     bool previewBackgroundLoaded = false;
     std::string previewBackgroundPath;
@@ -518,6 +531,26 @@ private:
                 static_cast<float>(doc.getNumber("dialogueBox.nameBoxPosY", 600.0)),
                 static_cast<float>(doc.getNumber("dialogueBox.nameBoxWidth", 160.0)),
                 static_cast<float>(doc.getNumber("dialogueBox.nameBoxHeight", 70.0)));
+        } else if (id == "mainMenu.title") {
+            g.valid = true;
+            g.resizable = false;
+            g.rect = previewTitleMenu.getTitleBounds();
+        } else if (id == "mainMenu.subtitle") {
+            g.valid = true;
+            g.resizable = false;
+            g.rect = previewTitleMenu.getSubtitleBounds();
+        } else if (id == "mainMenu.version") {
+            g.valid = true;
+            g.resizable = false;
+            g.rect = previewTitleMenu.getVersionBounds();
+        } else if (id == "mainMenu.buttonsLarge") {
+            g.valid = true;
+            g.resizable = false;
+            g.rect = previewTitleMenu.getButtonGroupBounds("buttonsLarge");
+        } else if (id == "mainMenu.buttonsSmall") {
+            g.valid = true;
+            g.resizable = false;
+            g.rect = previewTitleMenu.getButtonGroupBounds("buttonsSmall");
         } else if (id == "choiceUI") {
             g.valid = true;
             const float w = static_cast<float>(doc.getNumber("choiceUI.width", 1100.0));
@@ -574,9 +607,13 @@ private:
     }
 
     std::string hitTestElement(sf::Vector2f designPoint) const {
-        static const char* order[] = {
-            "nameBox", "dialogueButtons", "notificationCorner", "choiceUI", "dialogueBox"
-        };
+        std::vector<const char*> order;
+        if (previewScene == PreviewScene::MainMenu) {
+            order = {"mainMenu.title", "mainMenu.subtitle", "mainMenu.buttonsLarge",
+                     "mainMenu.buttonsSmall", "mainMenu.version"};
+        } else {
+            order = {"nameBox", "dialogueButtons", "notificationCorner", "choiceUI", "dialogueBox"};
+        }
         for (const char* id : order) {
             const auto g = geometryForElement(id);
             if (g.valid && g.rect.contains(designPoint)) {
@@ -633,6 +670,21 @@ private:
             const float marginY = std::max(0.0f, r.position.y);
             applyNum("notification.corner.marginX", marginX);
             applyNum("notification.corner.marginY", marginY);
+        } else if (id.rfind("mainMenu.", 0) == 0) {
+            const auto cur = geometryForElement(id);
+            if (!cur.valid) return false;
+            const float dx = r.position.x - cur.rect.position.x;
+            const float dy = r.position.y - cur.rect.position.y;
+            std::string base = id;
+            double defX = 0.0;
+            double defY = 0.0;
+            if (id == "mainMenu.title") { defX = 0.0; defY = 90.0; }
+            else if (id == "mainMenu.subtitle") { defX = 0.0; defY = 320.0; }
+            else if (id == "mainMenu.version") { defX = 1850.0; defY = 1040.0; }
+            else if (id == "mainMenu.buttonsLarge") { defX = 0.0; defY = 420.0; }
+            else if (id == "mainMenu.buttonsSmall") { defX = 755.0; defY = 675.0; }
+            applyNum(base + ".offsetX", doc.getNumber(base + ".offsetX", defX) + dx);
+            applyNum(base + ".offsetY", doc.getNumber(base + ".offsetY", defY) + dy);
         } else {
             return false;
         }
@@ -779,7 +831,7 @@ private:
         bool changed = false;
         for (int i = 0; i < 4; ++i) {
             if (std::abs(values[i] - startVals[i]) < 1e-4) continue;
-            const double current = doc.getNumber(base + sides[i], values[i]);
+            const double current = doc.getNumber(base + sides[i], startVals[i]);
             if (std::abs(current - values[i]) < 1e-4) continue;
             if (!padDragUndoPushed) {
                 doc.pushUndo();
@@ -793,6 +845,7 @@ private:
     }
 
     void handlePreviewMousePressed(sf::Vector2f panelPos) {
+        if (previewNeedsRebuild) rebuildPreview();
         // All preview coordinate conversion goes through mapPreviewPanelToDesign.
         const sf::Vector2f designPos = panelToPreviewDesign(panelPos);
 
@@ -963,11 +1016,14 @@ private:
         snapToggleRect = editorui::makeRect(centerPanel.position.x + centerPanel.size.x - 150.0f,
                                             22.0f, 18.0f, 18.0f);
 
+        sceneGameRect = editorui::makeRect(centerPanel.position.x + 18.0f, 64.0f, 112.0f, 26.0f);
+        sceneMenuRect = editorui::makeRect(centerPanel.position.x + 138.0f, 64.0f, 112.0f, 26.0f);
+
         const float toggleWidth = (centerPanel.size.x - 36.0f) / 4.0f;
         for (int i = 0; i < 4; ++i) {
             previewToggleBounds[i] = editorui::makeRect(
                 centerPanel.position.x + 18.0f + static_cast<float>(i) * toggleWidth,
-                66.0f, toggleWidth - 8.0f, 24.0f);
+                100.0f, toggleWidth - 8.0f, 24.0f);
         }
 
         inspectorContentRect = editorui::makeRect(
@@ -976,26 +1032,40 @@ private:
             rightPanel.size.x - 32.0f,
             rightPanel.size.y - kContentTop - 12.0f);
 
+        populateElementItems();
+        computeModalLayout();
+    }
+
+    void populateElementItems() {
         elementItems.clear();
-        const std::vector<std::pair<std::string, std::string>> elements = {
-            {"preview", "Preview"},
-            {"dialogueBox", "Dialogue Box"},
-            {"nameBox", "Name Box"},
-            {"choiceUI", "Choice UI"},
-            {"dialogueButtons", "Dialogue Buttons"},
-            {"notificationCorner", "Notification Corner"},
-            {"notificationChapter", "Notification Chapter"},
-            {"notificationGeneral", "Notification Settings"},
-            {"characterScaling", "Character Scaling"},
-            {"fonts", "Fonts"}
-        };
+        std::vector<std::pair<std::string, std::string>> elements;
+        if (previewScene == PreviewScene::MainMenu) {
+            elements = {
+                {"mainMenu.title", "Title"},
+                {"mainMenu.subtitle", "Subtitle"},
+                {"mainMenu.buttonsLarge", "Large Buttons"},
+                {"mainMenu.buttonsSmall", "Small Buttons"},
+                {"mainMenu.version", "Version"}
+            };
+        } else {
+            elements = {
+                {"preview", "Preview"},
+                {"dialogueBox", "Dialogue Box"},
+                {"nameBox", "Name Box"},
+                {"choiceUI", "Choice UI"},
+                {"dialogueButtons", "Dialogue Buttons"},
+                {"notificationCorner", "Notification Corner"},
+                {"notificationChapter", "Notification Chapter"},
+                {"notificationGeneral", "Notification Settings"},
+                {"characterScaling", "Character Scaling"},
+                {"fonts", "Fonts"}
+            };
+        }
         float y = 64.0f;
         for (const auto& [id, label] : elements) {
             elementItems.push_back({id, label, editorui::makeRect(10.0f, y, kLeftWidth - 20.0f, 34.0f)});
             y += 38.0f;
         }
-
-        computeModalLayout();
     }
 
     void loadPreviewBackground() {
@@ -1039,6 +1109,15 @@ private:
         previewChapterNotification.show(NotificationUI::Type::Chapter, "第一章", "Chapter Preview");
         previewChapterNotification.update(std::max(0.01f, previewTheme.notificationStyle.slideDuration));
 
+        if (previewTitleMenuReady) {
+            MainMenuStyle style = previewTheme.mainMenuStyle;
+            if (!style.defined) {
+                style = MainMenuStyle();
+                style.defined = true;
+            }
+            previewTitleMenu.applyMainMenuStyle(style, false);
+        }
+
         previewNeedsRebuild = false;
         previewNeedsRedraw = true;
         rowsDirty = true;
@@ -1047,6 +1126,15 @@ private:
     void renderPreviewBuffer() {
         if (!previewBufferReady) return;
         previewBuffer.clear(sf::Color(14, 16, 22, 255));
+
+        if (previewScene == PreviewScene::MainMenu) {
+            if (previewTitleMenuReady) {
+                previewTitleMenu.draw(previewBuffer);
+            }
+            previewBuffer.display();
+            previewNeedsRedraw = false;
+            return;
+        }
 
         if (previewBackgroundLoaded) {
             sf::Sprite bg(previewBackgroundTexture);
@@ -1463,6 +1551,101 @@ private:
                     rows.push_back(makeLabel(line));
                 }
             }
+        } else if (selectedElement.rfind("mainMenu.", 0) == 0) {
+            const MainMenuStyle defs;
+            const std::vector<std::string> anchors = {
+                "top-left", "top-center", "top-right",
+                "middle-left", "middle-center", "middle-right",
+                "bottom-left", "bottom-center", "bottom-right"
+            };
+            auto appendTextRows = [&](const std::string& base, const MenuTextThemeStyle& def,
+                                      const std::string& sectionTitle) {
+                rows.push_back(makeSection(sectionTitle));
+                rows.push_back(makeText("Text", base + ".text", def.text));
+                rows.push_back(makeNumber("Font Size", base + ".fontSize", def.fontSize,
+                                          true, 1.0, 512.0, 1.0));
+                rows.push_back(makeColor("Color", base + ".color", colorToArray(def.color)));
+                rows.push_back(makeColor("Outline Color", base + ".outlineColor",
+                                         colorToArray(def.outlineColor)));
+                rows.push_back(makeNumber("Outline Thickness", base + ".outlineThickness",
+                                          def.outlineThickness, false, 0.0, 64.0, 0.1));
+                rows.push_back(makeCheckbox("Shadow", base + ".shadow", def.shadow));
+                rows.push_back(makeColor("Shadow Color", base + ".shadowColor",
+                                         colorToArray(def.shadowColor)));
+                rows.push_back(makeNumber("Shadow X", base + ".shadowOffset.x",
+                                          def.shadowOffsetX, false, -1000.0, 1000.0, 0.5));
+                rows.push_back(makeNumber("Shadow Y", base + ".shadowOffset.y",
+                                          def.shadowOffsetY, false, -1000.0, 1000.0, 0.5));
+                rows.push_back(makeDropdown("Anchor", base + ".anchor", anchors,
+                                            doc.getString(base + ".anchor", def.anchor)));
+                rows.push_back(makeNumber("Offset X", base + ".offsetX", def.offsetX));
+                rows.push_back(makeNumber("Offset Y", base + ".offsetY", def.offsetY));
+                rows.push_back(makeDropdown("Align", base + ".align",
+                                            {"left", "center", "right"},
+                                            doc.getString(base + ".align", def.align)));
+            };
+            auto appendGroupRows = [&](const std::string& base, const MenuButtonGroupStyle& def,
+                                       const std::string& sectionTitle) {
+                rows.push_back(makeSection(sectionTitle));
+                rows.push_back(makeNumber("Button Width", base + ".width", def.width, false, 1.0));
+                rows.push_back(makeNumber("Button Height", base + ".height", def.height, false, 1.0));
+                rows.push_back(makeNumber("Spacing", base + ".spacing", def.spacing, false, 0.0));
+                rows.push_back(makeDropdown("Layout", base + ".layout",
+                                            {"vertical", "horizontal"},
+                                            doc.getString(base + ".layout", def.layout)));
+                rows.push_back(makeDropdown("Anchor", base + ".anchor", anchors,
+                                            doc.getString(base + ".anchor", def.anchor)));
+                rows.push_back(makeNumber("Offset X", base + ".offsetX", def.offsetX));
+                rows.push_back(makeNumber("Offset Y", base + ".offsetY", def.offsetY));
+                rows.push_back(makeNumber("Font Size", base + ".fontSize", def.fontSize,
+                                          true, 1.0, 512.0, 1.0));
+                rows.push_back(makeColor("Normal BG", base + ".normalBgColor",
+                                         colorToArray(def.normalBgColor)));
+                rows.push_back(makeColor("Hover BG", base + ".hoverBgColor",
+                                         colorToArray(def.hoverBgColor)));
+                rows.push_back(makeColor("Pressed BG", base + ".pressedBgColor",
+                                         colorToArray(def.pressedBgColor)));
+                rows.push_back(makeColor("Normal Outline", base + ".normalOutlineColor",
+                                         colorToArray(def.normalOutlineColor)));
+                rows.push_back(makeColor("Hover Outline", base + ".hoverOutlineColor",
+                                         colorToArray(def.hoverOutlineColor)));
+                rows.push_back(makeColor("Pressed Outline", base + ".pressedOutlineColor",
+                                         colorToArray(def.pressedOutlineColor)));
+                rows.push_back(makeColor("Normal Text", base + ".normalTextColor",
+                                         colorToArray(def.normalTextColor)));
+                rows.push_back(makeColor("Hover Text", base + ".hoverTextColor",
+                                         colorToArray(def.hoverTextColor)));
+                rows.push_back(makeColor("Pressed Text", base + ".pressedTextColor",
+                                         colorToArray(def.pressedTextColor)));
+                appendNineSliceRows(rows, "Normal Image", base + ".normalImage");
+                appendNineSliceRows(rows, "Hover Image", base + ".hoverImage");
+
+                rows.push_back(makeSection("Button Labels"));
+                const MenuButtonGroupStyle& eff = effectiveMainMenuGroup(
+                    base == "mainMenu.buttonsSmall" ? "buttonsSmall" : "buttonsLarge");
+                for (std::size_t i = 0; i < eff.buttons.size(); ++i) {
+                    Row r;
+                    r.kind = RowKind::MainMenuButtonEntry;
+                    r.buttonIndex = static_cast<int>(i);
+                    r.buttonId = base == "mainMenu.buttonsSmall" ? "buttonsSmall" : "buttonsLarge";
+                    r.label = eff.buttons[i].action;
+                    r.stringValue = eff.buttons[i].text;
+                    r.height = 36.0f;
+                    rows.push_back(std::move(r));
+                }
+            };
+
+            if (selectedElement == "mainMenu.title") {
+                appendTextRows("mainMenu.title", defs.title, "Main Menu Title");
+            } else if (selectedElement == "mainMenu.subtitle") {
+                appendTextRows("mainMenu.subtitle", defs.subtitle, "Main Menu Subtitle");
+            } else if (selectedElement == "mainMenu.version") {
+                appendTextRows("mainMenu.version", defs.version, "Main Menu Version");
+            } else if (selectedElement == "mainMenu.buttonsLarge") {
+                appendGroupRows("mainMenu.buttonsLarge", defs.buttonsLarge, "Main Menu Large Buttons");
+            } else if (selectedElement == "mainMenu.buttonsSmall") {
+                appendGroupRows("mainMenu.buttonsSmall", defs.buttonsSmall, "Main Menu Small Buttons");
+            }
         }
 
         if (rows.empty()) {
@@ -1525,6 +1708,10 @@ private:
                     row.downRect = editorui::makeRect(contentX + 264.0f, rowY + 5.0f, 26.0f, 24.0f);
                     row.removeRect = editorui::makeRect(contentX + 294.0f, rowY + 5.0f, 26.0f, 24.0f);
                     break;
+                case RowKind::MainMenuButtonEntry:
+                    row.primaryRect = editorui::makeRect(contentX + 80.0f, rowY + 5.0f,
+                                                         contentW - 90.0f, 24.0f);
+                    break;
                 case RowKind::ActionButton:
                     row.primaryRect = editorui::makeRect(contentX + 100.0f, rowY + 5.0f, 198.0f, 26.0f);
                     break;
@@ -1570,6 +1757,69 @@ private:
     // ------------------------------------------------------------------------
     // Document helpers
     // ------------------------------------------------------------------------
+    static std::array<int, 4> colorToArray(sf::Color c) {
+        return {static_cast<int>(c.r), static_cast<int>(c.g),
+                static_cast<int>(c.b), static_cast<int>(c.a)};
+    }
+
+    const MenuButtonGroupStyle& effectiveMainMenuGroup(const std::string& groupName) const {
+        if (groupName == "buttonsSmall") return previewTheme.mainMenuStyle.buttonsSmall;
+        return previewTheme.mainMenuStyle.buttonsLarge;
+    }
+
+    Json& ensureMainMenuGroupButtons(const std::string& groupName) {
+        Json& data = doc.mutableData();
+        if (!data.contains("mainMenu") || !data["mainMenu"].is_object()) {
+            data["mainMenu"] = Json::object();
+        }
+        Json& mm = data["mainMenu"];
+        if (!mm.contains(groupName) || !mm[groupName].is_object()) {
+            mm[groupName] = Json::object();
+        }
+        Json& group = mm[groupName];
+        if (group.contains("buttons") && group["buttons"].is_array()) {
+            return group["buttons"];
+        }
+        const auto& def = effectiveMainMenuGroup(groupName);
+        Json arr = Json::array();
+        auto addColor = [&](Json& btn, const char* key, bool has, sf::Color c) {
+            if (!has) return;
+            Json a = Json::array();
+            a.push_back(static_cast<int>(c.r));
+            a.push_back(static_cast<int>(c.g));
+            a.push_back(static_cast<int>(c.b));
+            a.push_back(static_cast<int>(c.a));
+            btn[key] = std::move(a);
+        };
+        for (const auto& entry : def.buttons) {
+            Json btn = Json::object();
+            btn["action"] = entry.action;
+            btn["text"] = entry.text;
+            addColor(btn, "normalBgColor", entry.hasNormalBgColor, entry.normalBgColor);
+            addColor(btn, "hoverBgColor", entry.hasHoverBgColor, entry.hoverBgColor);
+            addColor(btn, "pressedBgColor", entry.hasPressedBgColor, entry.pressedBgColor);
+            addColor(btn, "normalOutlineColor", entry.hasNormalOutlineColor, entry.normalOutlineColor);
+            addColor(btn, "hoverOutlineColor", entry.hasHoverOutlineColor, entry.hoverOutlineColor);
+            addColor(btn, "pressedOutlineColor", entry.hasPressedOutlineColor, entry.pressedOutlineColor);
+            addColor(btn, "normalTextColor", entry.hasNormalTextColor, entry.normalTextColor);
+            addColor(btn, "hoverTextColor", entry.hasHoverTextColor, entry.hoverTextColor);
+            addColor(btn, "pressedTextColor", entry.hasPressedTextColor, entry.pressedTextColor);
+            arr.push_back(std::move(btn));
+        }
+        group["buttons"] = arr;
+        return group["buttons"];
+    }
+
+    void setMainMenuButtonText(const std::string& groupName, int index,
+                               const std::string& value, bool recordUndo) {
+        if (index < 0) return;
+        if (recordUndo) doc.pushUndo();
+        Json& arr = ensureMainMenuGroupButtons(groupName);
+        if (!arr.is_array() || index >= static_cast<int>(arr.size())) return;
+        arr[index]["text"] = value;
+        markDocumentChanged();
+    }
+
     Json& buttonsArray() {
         Json& data = doc.mutableData();
         if (!data.contains("dialogueButtons") || !data["dialogueButtons"].is_object()) {
@@ -1757,6 +2007,9 @@ private:
         } else if (focusKind == FieldKind::ButtonText) {
             beginFocusEdit();
             setButtonField(focusButtonIndex, "text", editBuffer, false);
+        } else if (focusKind == FieldKind::MainMenuButtonText) {
+            beginFocusEdit();
+            setMainMenuButtonText(focusPath, focusButtonIndex, editBuffer, false);
         }
     }
 
@@ -1934,6 +2187,23 @@ private:
             commitFocus();
         }
 
+        if (sceneGameRect.contains(mousePos) || sceneMenuRect.contains(mousePos)) {
+            const PreviewScene next = sceneGameRect.contains(mousePos)
+                ? PreviewScene::GameUI : PreviewScene::MainMenu;
+            if (next != previewScene) {
+                previewScene = next;
+                if (previewNeedsRebuild) rebuildPreview();
+                selectedElement = (next == PreviewScene::MainMenu)
+                    ? "mainMenu.title" : "dialogueBox";
+                inspectorScroll = 0.0f;
+                openDropdownPath.clear();
+                computeLayout();
+                previewNeedsRedraw = true;
+                rebuildRows();
+            }
+            return true;
+        }
+
         for (const auto& item : elementItems) {
             if (item.bounds.contains(mousePos)) {
                 selectedElement = item.id;
@@ -1952,14 +2222,16 @@ private:
             return true;
         }
 
-        for (int i = 0; i < 4; ++i) {
-            if (previewToggleBounds[i].contains(mousePos)) {
-                if (i == 0) showDialoguePreview = !showDialoguePreview;
-                else if (i == 1) showChoicesPreview = !showChoicesPreview;
-                else if (i == 2) showCornerNotificationPreview = !showCornerNotificationPreview;
-                else showChapterNotificationPreview = !showChapterNotificationPreview;
-                previewNeedsRedraw = true;
-                return true;
+        if (previewScene == PreviewScene::GameUI) {
+            for (int i = 0; i < 4; ++i) {
+                if (previewToggleBounds[i].contains(mousePos)) {
+                    if (i == 0) showDialoguePreview = !showDialoguePreview;
+                    else if (i == 1) showChoicesPreview = !showChoicesPreview;
+                    else if (i == 2) showCornerNotificationPreview = !showCornerNotificationPreview;
+                    else showChapterNotificationPreview = !showChapterNotificationPreview;
+                    previewNeedsRedraw = true;
+                    return true;
+                }
             }
         }
 
@@ -2093,6 +2365,12 @@ private:
                 }
                 if (row.removeRect.contains(mousePos)) {
                     removeButton(row.buttonIndex);
+                    return true;
+                }
+            } else if (row.kind == RowKind::MainMenuButtonEntry) {
+                if (row.primaryRect.contains(mousePos) || row.bounds.contains(mousePos)) {
+                    focusField(FieldKind::MainMenuButtonText, row.buttonId,
+                               row.stringValue, row.buttonIndex);
                     return true;
                 }
             } else if (row.kind == RowKind::ActionButton) {
@@ -2240,7 +2518,11 @@ private:
         editorui::drawPanel(target, leftPanel);
         editorui::drawText(target, f, "UI THEME EDITOR", sf::Vector2f(16.0f, 18.0f), 18,
                            sf::Color(235, 240, 250, 255));
-        editorui::drawText(target, f, "DEVELOP BUILD ONLY", sf::Vector2f(16.0f, 40.0f), 12,
+        editorui::drawText(target, f,
+                           previewScene == PreviewScene::MainMenu
+                               ? "DEVELOP BUILD ONLY | MAIN MENU"
+                               : "DEVELOP BUILD ONLY | GAME UI",
+                           sf::Vector2f(16.0f, 40.0f), 12,
                            sf::Color(140, 180, 255, 255));
 
         for (const auto& item : elementItems) {
@@ -2300,27 +2582,43 @@ private:
         editorui::drawText(target, f, sel, sf::Vector2f(centerPanel.position.x + 18.0f, 42.0f), 13,
                            sf::Color(165, 178, 205, 255));
 
+        editorui::drawButton(target, f, sceneGameRect, "Game UI",
+                             sceneGameRect.contains(mouseLogical),
+                             previewScene == PreviewScene::GameUI, 13);
+        editorui::drawButton(target, f, sceneMenuRect, "Main Menu",
+                             sceneMenuRect.contains(mouseLogical),
+                             previewScene == PreviewScene::MainMenu, 13);
+        if (previewScene == PreviewScene::GameUI) {
+            editorui::drawRect(target, sceneGameRect, sf::Color::Transparent,
+                               sf::Color(150, 195, 255, 255), 2.0f);
+        } else {
+            editorui::drawRect(target, sceneMenuRect, sf::Color::Transparent,
+                               sf::Color(150, 195, 255, 255), 2.0f);
+        }
+
         editorui::drawCheckbox(target, snapToggleRect, snapToGrid);
         editorui::drawText(target, f, "Snap 8px",
                            sf::Vector2f(snapToggleRect.position.x + 26.0f,
                                         snapToggleRect.position.y + 1.0f),
                            13, sf::Color(195, 205, 225, 255));
 
-        const char* toggleLabels[4] = {
-            "Show dialogue", "Show choices",
-            "Show corner notification", "Show chapter notification"
-        };
-        const bool toggleStates[4] = {
-            showDialoguePreview, showChoicesPreview,
-            showCornerNotificationPreview, showChapterNotificationPreview
-        };
-        for (int i = 0; i < 4; ++i) {
-            const sf::FloatRect& b = previewToggleBounds[i];
-            editorui::drawCheckbox(target, editorui::makeRect(b.position.x, b.position.y + 2.0f, 18.0f, 18.0f),
-                                   toggleStates[i]);
-            editorui::drawText(target, f, toggleLabels[i],
-                               sf::Vector2f(b.position.x + 24.0f, b.position.y + 3.0f),
-                               13, sf::Color(195, 205, 225, 255));
+        if (previewScene == PreviewScene::GameUI) {
+            const char* toggleLabels[4] = {
+                "Show dialogue", "Show choices",
+                "Show corner notification", "Show chapter notification"
+            };
+            const bool toggleStates[4] = {
+                showDialoguePreview, showChoicesPreview,
+                showCornerNotificationPreview, showChapterNotificationPreview
+            };
+            for (int i = 0; i < 4; ++i) {
+                const sf::FloatRect& b = previewToggleBounds[i];
+                editorui::drawCheckbox(target, editorui::makeRect(b.position.x, b.position.y + 2.0f, 18.0f, 18.0f),
+                                       toggleStates[i]);
+                editorui::drawText(target, f, toggleLabels[i],
+                                   sf::Vector2f(b.position.x + 24.0f, b.position.y + 3.0f),
+                                   13, sf::Color(195, 205, 225, 255));
+            }
         }
 
         if (previewBufferReady) {
@@ -2567,6 +2865,17 @@ private:
                                      true, 13);
                 break;
             }
+            case RowKind::MainMenuButtonEntry: {
+                editorui::drawText(target, f, row.label,
+                                   sf::Vector2f(x + 4.0f, y + 9.0f), 12,
+                                   sf::Color(170, 185, 210, 255));
+                const bool focused = focusKind == FieldKind::MainMenuButtonText &&
+                                     focusPath == row.buttonId &&
+                                     focusButtonIndex == row.buttonIndex;
+                std::string valueText = focused ? editBuffer : row.stringValue;
+                editorui::drawTextField(target, f, row.primaryRect, valueText, focused, 13);
+                break;
+            }
             case RowKind::ActionButton:
                 editorui::drawButton(target, f, row.primaryRect, row.label,
                                      row.primaryRect.contains(mouseLogical), true, 14);
@@ -2656,6 +2965,12 @@ public:
         previewChapterNotification.loadFont("");
         if (!previewChoiceUI.loadFont("")) {
             std::cerr << "[UIEditor] Failed to load ChoiceUI preview font" << std::endl;
+        }
+        if (previewTitleMenu.loadFont("")) {
+            previewTitleMenu.loadConfig("assets/config/title_menu.json");
+            previewTitleMenuReady = true;
+        } else {
+            std::cerr << "[UIEditor] Failed to load TitleMenu preview font" << std::endl;
         }
 
         computeLayout();

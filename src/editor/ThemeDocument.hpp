@@ -621,7 +621,9 @@ public:
         if (root.contains("dialogueBox") && root["dialogueBox"].is_object()) {
             const auto& db = root["dialogueBox"];
             auto checkPaddingArea = [&](const Json& textObj, const std::string& base,
-                                        double boxW, double boxH) {
+                                        double boxW, double boxH,
+                                        double defLeft, double defTop,
+                                        double defRight, double defBottom) {
                 if (!textObj.is_object()) return;
                 if (!textObj.contains("padding")) return;
                 const auto& pad = textObj["padding"];
@@ -630,28 +632,23 @@ public:
                     errors.push_back({padPath, "padding must be an object with left/top/right/bottom"});
                     return;
                 }
-                for (const char* side : {"left", "top", "right", "bottom"}) {
-                    if (!pad.contains(side)) {
-                        errors.push_back({padPath + "." + side, "missing padding value"});
-                        continue;
-                    }
+                auto readSide = [&](const char* side, double def) {
+                    if (!pad.contains(side)) return def;
                     const auto& v = pad[side];
                     if (!v.is_number()) {
                         errors.push_back({padPath + "." + side, "must be a number"});
-                    } else if (v.get<double>() < 0.0) {
-                        errors.push_back({padPath + "." + side, "must be >= 0"});
+                        return def;
                     }
-                }
-                if (!pad.contains("left") || !pad.contains("top") ||
-                    !pad.contains("right") || !pad.contains("bottom") ||
-                    !pad["left"].is_number() || !pad["top"].is_number() ||
-                    !pad["right"].is_number() || !pad["bottom"].is_number()) {
-                    return;
-                }
-                const double left = pad["left"].get<double>();
-                const double top = pad["top"].get<double>();
-                const double right = pad["right"].get<double>();
-                const double bottom = pad["bottom"].get<double>();
+                    if (v.get<double>() < 0.0) {
+                        errors.push_back({padPath + "." + side, "must be >= 0"});
+                        return def;
+                    }
+                    return v.get<double>();
+                };
+                const double left = readSide("left", defLeft);
+                const double top = readSide("top", defTop);
+                const double right = readSide("right", defRight);
+                const double bottom = readSide("bottom", defBottom);
                 if (boxW - left - right <= 0.0 || boxH - top - bottom <= 0.0) {
                     errors.push_back({base + ".padding",
                                       "padded text area must not be empty"});
@@ -662,7 +659,7 @@ public:
             const double boxH = db.value("height", 280.0);
             if (db.contains("text") && db["text"].is_object()) {
                 const auto& t = db["text"];
-                checkPaddingArea(t, "dialogueBox.text", boxW, boxH);
+                checkPaddingArea(t, "dialogueBox.text", boxW, boxH, 25.0, 25.0, 25.0, 25.0);
                 if (t.contains("lineSpacing") &&
                     (!t["lineSpacing"].is_number() || t["lineSpacing"].get<double>() <= 0.0)) {
                     errors.push_back({"dialogueBox.text.lineSpacing",
@@ -681,7 +678,8 @@ public:
                 } else {
                     const double nameW = db.value("nameBoxWidth", 320.0);
                     const double nameH = db.value("nameBoxHeight", 60.0);
-                    checkPaddingArea(nt, "dialogueBox.nameBox.text", nameW, nameH);
+                    checkPaddingArea(nt, "dialogueBox.nameBox.text", nameW, nameH,
+                                     15.0, 8.0, 15.0, 8.0);
                     if (nt.contains("align") && nt["align"].is_string()) {
                         const std::string a = nt["align"].get<std::string>();
                         if (a != "left" && a != "center") {
