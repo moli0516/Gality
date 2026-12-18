@@ -85,4 +85,8 @@ saves/
 TODO.md
 agent/
 __pycache__/
+.DS_Store
+*.bak
 translation_cache.json
+# Track standard nine-slice sprites; legacy PNG art stays ignored
+!assets/ui/ui_*.png
