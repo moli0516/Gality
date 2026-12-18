@@ -27,6 +27,8 @@ import gen_procedural_face_parts as gpf  # noqa: E402
 CANVAS_SIZE = (240, 300)
 SKIN_COLOR = (235, 190, 170)
 LASH_COLOR = (55, 35, 30)
+LOWER_LID_COLOR = (75, 50, 45)
+IRIS_COLOR = (40, 100, 220)
 LIP_COLOR = (190, 95, 105)
 
 
@@ -73,8 +75,12 @@ def make_workspace(tmp: Path, usable: bool = True, stem: str = "synthetic_face")
     draw.rectangle((55, 55, 185, 80), fill=(20, 20, 20, 255))
     draw.rectangle((84, 123, 108, 132), fill=(15, 15, 15, 255))
     # Eyelid/lash clues and lip line clues for color sampling.
-    draw.line([(82, 108), (96, 100), (110, 107)], fill=LASH_COLOR + (255,), width=4)
-    draw.line([(132, 107), (146, 100), (158, 108)], fill=LASH_COLOR + (255,), width=4)
+    draw.ellipse((88, 102, 106, 118), fill=IRIS_COLOR + (255,))
+    draw.ellipse((136, 102, 154, 118), fill=IRIS_COLOR + (255,))
+    draw.line([(82, 108), (96, 100), (110, 107)], fill=LASH_COLOR + (255,), width=5)
+    draw.line([(132, 107), (146, 100), (158, 108)], fill=LASH_COLOR + (255,), width=5)
+    draw.line([(82, 116), (96, 120), (108, 118)], fill=LOWER_LID_COLOR + (255,), width=2)
+    draw.line([(132, 118), (146, 120), (158, 116)], fill=LOWER_LID_COLOR + (255,), width=2)
     draw.line([(102, 158), (118, 156), (138, 152)], fill=LIP_COLOR + (255,), width=3)
     draw.line([(102, 158), (118, 160), (138, 152)], fill=LIP_COLOR + (255,), width=2)
     base.save(base_path)
@@ -234,6 +240,137 @@ class ProceduralFacePartTests(unittest.TestCase):
         self.assertLess(sum(interior), sum(lip))
         self.assertGreater(sum(tongue), sum(interior))
         self.assertGreater(interior[0], interior[1])
+
+    def test_curve2_fill_covers_lash_band_and_alpha_clipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            base_path, parts_json = make_workspace(tmp_path)
+            base = Image.open(base_path).convert("RGBA")
+            landmarks = synthetic_landmarks()
+            left_points = landmarks[11:17]
+            right_points = landmarks[17:23]
+            left_alpha = Image.open(
+                parts_json.parent / "eye_left_mask.png"
+            ).convert("RGBA").getchannel("A")
+            right_alpha = Image.open(
+                parts_json.parent / "eye_right_mask.png"
+            ).convert("RGBA").getchannel("A")
+            left_mask_bool = np.asarray(left_alpha) > 0
+
+            fill = gpf.compute_eye_fill_region(base, left_points, left_alpha)
+            rgb = np.asarray(base)[:, :, :3]
+            lash_pixels = np.all(rgb == np.array(LASH_COLOR, dtype=np.uint8), axis=2)
+            lash_pixels &= left_mask_bool
+            self.assertTrue(np.any(lash_pixels))
+            self.assertTrue(np.all(fill[lash_pixels]))
+            lower_pixels = np.all(
+                rgb == np.array(LOWER_LID_COLOR, dtype=np.uint8), axis=2
+            ) & left_mask_bool
+            self.assertTrue(np.any(lower_pixels))
+            self.assertTrue(np.all(fill[lower_pixels]))
+
+            allowed = left_mask_bool | (np.asarray(right_alpha) > 0)
+            for method in ("curve2", "squash"):
+                part = gpf.render_blink_part(
+                    base,
+                    left_points,
+                    right_points,
+                    left_alpha,
+                    right_alpha,
+                    blink_method=method,
+                    squash_ratio=0.18,
+                )
+                self.assertEqual(part.size, base.size)
+                alpha = np.asarray(part.getchannel("A"))
+                self.assertTrue(np.all(alpha[~allowed] == 0))
+                self.assertTrue(np.any(alpha[allowed] > 0))
+
+    def test_curve2_parameters_match_both_eyes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path, parts_json = make_workspace(Path(tmp))
+            base = Image.open(base_path).convert("RGBA")
+            landmarks = synthetic_landmarks()
+            left_points = landmarks[11:17]
+            right_points = landmarks[17:23]
+            left_alpha = Image.open(
+                parts_json.parent / "eye_left_mask.png"
+            ).convert("RGBA").getchannel("A")
+            right_alpha = Image.open(
+                parts_json.parent / "eye_right_mask.png"
+            ).convert("RGBA").getchannel("A")
+            params = gpf.curve2_parameters(
+                base, left_points, right_points, left_alpha, right_alpha
+            )
+            self.assertGreater(params["thickness_px"], 0)
+            self.assertEqual(
+                params["per_eye_thickness_px"]["eye_left"],
+                params["per_eye_thickness_px"]["eye_right"],
+            )
+            self.assertEqual(
+                params["per_eye_thickness_px"]["eye_left"],
+                params["thickness_px"],
+            )
+            self.assertEqual(params["per_eye_drop_ratio"]["eye_left"], gpf.CURVE2_DROP_RATIO)
+            self.assertEqual(params["per_eye_drop_ratio"]["eye_right"], gpf.CURVE2_DROP_RATIO)
+            for points, is_left in ((left_points, True), (right_points, False)):
+                upper = gpf.upper_lid_curve(points)
+                lowered, flick, drop_px = gpf.curve2_line_geometry(
+                    points, is_left, params["drop_ratio"]
+                )
+                yy = [p[1] for p in points]
+                self.assertAlmostEqual(drop_px, (max(yy) - min(yy)) * 0.35, places=6)
+                self.assertAlmostEqual(lowered[0][1] - upper[0][1], drop_px, places=6)
+                self.assertGreaterEqual(len(flick), 2)
+
+    def test_squash_drops_iris_colored_pixels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path, parts_json = make_workspace(Path(tmp))
+            base = Image.open(base_path).convert("RGBA")
+            landmarks = synthetic_landmarks()
+            left_points = landmarks[11:17]
+            right_points = landmarks[17:23]
+            left_alpha = Image.open(
+                parts_json.parent / "eye_left_mask.png"
+            ).convert("RGBA").getchannel("A")
+            right_alpha = Image.open(
+                parts_json.parent / "eye_right_mask.png"
+            ).convert("RGBA").getchannel("A")
+            lash_color = gpf.sample_lash_color(base, left_points)
+            iris_sample = np.array([[[*IRIS_COLOR]]], dtype=np.uint8)
+            lash_sample = np.array([[[*LASH_COLOR]]], dtype=np.uint8)
+            self.assertFalse(bool(gpf.lash_like_mask(iris_sample, lash_color)[0, 0]))
+            self.assertTrue(bool(gpf.lash_like_mask(lash_sample, lash_color)[0, 0]))
+
+            part = gpf.render_blink_part(
+                base,
+                left_points,
+                right_points,
+                left_alpha,
+                right_alpha,
+                blink_method="squash",
+                squash_ratio=0.18,
+            )
+            pixels = np.asarray(part)
+            opaque = pixels[:, :, 3] > 8
+            self.assertTrue(np.any(opaque))
+            rgb = pixels[:, :, :3].astype(np.int32)
+            iris_distance = np.abs(rgb - np.array(IRIS_COLOR, dtype=np.int32)).sum(axis=2)
+            self.assertFalse(np.any(opaque & (iris_distance < 40)))
+            blue_dominant = opaque & (rgb[:, :, 2] > rgb[:, :, 0] + 50) & (rgb[:, :, 2] > 140)
+            self.assertFalse(np.any(blue_dominant))
+
+    def test_cli_parse_blink_method_options(self):
+        args = gpf.parse_args([
+            "base.png", "--parts-json", "parts.json", "--out-dir", "out",
+            "--blink-method", "squash", "--squash-ratio", "0.2",
+        ])
+        self.assertEqual(args.blink_method, "squash")
+        self.assertEqual(args.squash_ratio, 0.2)
+        defaults = gpf.parse_args([
+            "base.png", "--parts-json", "parts.json", "--out-dir", "out",
+        ])
+        self.assertEqual(defaults.blink_method, "curve")
+        self.assertEqual(defaults.squash_ratio, gpf.DEFAULT_SQUASH_RATIO)
 
 
 if __name__ == "__main__":
