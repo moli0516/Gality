@@ -44,6 +44,18 @@
         "triple": 0.7,
         "bottomOffset": 0.0
     },
+    "characterParts": {
+        "enabled": true,
+        "blink": {
+            "minInterval": 3.0,
+            "maxInterval": 7.0,
+            "duration": 0.12
+        },
+        "mouth": {
+            "enabled": true,
+            "interval": 0.15
+        }
+    },
     "dialogueButtons": {
         "enabled": true,
         "position": "bottom-right",

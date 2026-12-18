@@ -1,10 +1,12 @@
 #pragma once
 #include <SFML/Graphics.hpp>
+#include <array>
 #include <map>
 #include <string>
 #include <memory>
 #include <optional>
 #include <iostream>
+#include <unordered_set>
 #include "../story/StoryNode.hpp"
 #include "../core/LRUCache.hpp"
 #include "../core/AssetPack.hpp"
@@ -24,6 +26,16 @@ private:
     std::map<CharSlot, sf::Sprite> characterSprites;
     std::map<CharSlot, std::string> currentSlotPaths;
 
+    std::map<CharSlot, std::map<CharacterPartKind, sf::Sprite>> partSprites;
+    std::map<CharSlot, std::map<CharacterPartKind, std::shared_ptr<sf::Texture>>> partTextures;
+    std::map<CharSlot, CharacterParts> currentSlotParts;
+    std::array<bool, 3> blinkClosed{};
+    std::array<bool, 3> mouthOpen{};
+    std::optional<CharSlot> activeSlotState;
+    bool layeredPartsEnabled = true;
+    std::unordered_set<std::string> loggedPartFailures;
+    size_t missingPartLogCount = 0;
+
     // ===== 對話框佔用的高度（僅用於參考，不再限制立繪大小） =====
     float dialogueBoxReservedHeight = 280.0f;
 
@@ -42,7 +54,23 @@ private:
         return windowWidth * 0.5f;
     }
 
-    std::shared_ptr<sf::Texture> getOrLoadTexture(const std::string& path) {
+    static size_t slotIndex(CharSlot slot) {
+        switch (slot) {
+            case CharSlot::Left:   return 0;
+            case CharSlot::Center: return 1;
+            case CharSlot::Right:  return 2;
+        }
+        return 0;
+    }
+
+    static sf::Color colorForSlot(const std::optional<CharSlot>& activeSlot, CharSlot slot) {
+        if (!activeSlot.has_value() || activeSlot.value() == slot) {
+            return sf::Color(255, 255, 255, 255);
+        }
+        return sf::Color(140, 140, 150, 220);
+    }
+
+    std::shared_ptr<sf::Texture> getOrLoadTexture(const std::string& path, bool logFailure = true) {
         if (!textureCachePtr) return nullptr;
 
         if (textureCachePtr->contains(path)) {
@@ -62,9 +90,142 @@ private:
                 return tex;
             }
 
-            std::cerr << "[LayerRenderer] Failed to load texture: " << path << std::endl;
+            if (logFailure) {
+                std::cerr << "[LayerRenderer] Failed to load texture: " << path << std::endl;
+            }
             return nullptr;
         }
+    }
+
+    std::shared_ptr<sf::Texture> loadPartTexture(const std::string& path) {
+        auto tex = getOrLoadTexture(path, false);
+        if (!tex && loggedPartFailures.insert(path).second) {
+            ++missingPartLogCount;
+            std::cerr << "[LayerRenderer] Failed to load character part (falling back to base): "
+                      << path << std::endl;
+        }
+        return tex;
+    }
+
+    void clearSlotParts(CharSlot slot) {
+        partSprites.erase(slot);
+        partTextures.erase(slot);
+        currentSlotParts.erase(slot);
+        blinkClosed[slotIndex(slot)] = false;
+        mouthOpen[slotIndex(slot)] = false;
+    }
+
+    void applyPartsForSlot(CharSlot slot, const CharacterParts& requested) {
+        if (!layeredPartsEnabled) {
+            clearSlotParts(slot);
+            return;
+        }
+        auto oldIt = currentSlotParts.find(slot);
+        const CharacterParts old = oldIt != currentSlotParts.end() ? oldIt->second : CharacterParts{};
+
+        static const CharacterPartKind kinds[] = {
+            CharacterPartKind::Overlay,
+            CharacterPartKind::Mouth,
+            CharacterPartKind::Blink
+        };
+
+        for (CharacterPartKind kind : kinds) {
+            const std::string& oldPath = old.field(kind);
+            const std::string& newPath = requested.field(kind);
+            if (oldPath == newPath) continue;
+
+            partSprites[slot].erase(kind);
+            partTextures[slot].erase(kind);
+            if (newPath.empty()) continue;
+
+            auto tex = loadPartTexture(newPath);
+            if (tex) {
+                partSprites[slot].insert_or_assign(kind, sf::Sprite(*tex));
+                partTextures[slot][kind] = tex;
+            }
+        }
+
+        currentSlotParts[slot] = requested;
+        if (partSprites[slot].empty()) {
+            partSprites.erase(slot);
+            partTextures.erase(slot);
+        }
+    }
+
+    void updateCharacterPartsInternal(const std::map<CharSlot, CharacterParts>& newParts) {
+        static const CharSlot slots[] = {CharSlot::Left, CharSlot::Center, CharSlot::Right};
+        for (CharSlot slot : slots) {
+            auto it = newParts.find(slot);
+            if (!layeredPartsEnabled || !characterSprites.count(slot) ||
+                it == newParts.end() || it->second.empty()) {
+                clearSlotParts(slot);
+            } else {
+                applyPartsForSlot(slot, it->second);
+            }
+        }
+    }
+
+    void applyActiveColors() {
+        for (auto& [slot, sprite] : characterSprites) {
+            sprite.setColor(colorForSlot(activeSlotState, slot));
+        }
+        for (auto& [slot, layers] : partSprites) {
+            const sf::Color color = colorForSlot(activeSlotState, slot);
+            for (auto& [kind, sprite] : layers) {
+                sprite.setColor(color);
+            }
+        }
+    }
+
+    void updateCharactersInternal(const std::map<CharSlot, std::string>& newSlots,
+                                  std::optional<CharSlot> activeSlot,
+                                  const std::map<CharSlot, CharacterParts>* newParts) {
+        activeSlotState = activeSlot;
+
+        for (auto it = currentSlotPaths.begin(); it != currentSlotPaths.end(); ) {
+            if (newSlots.find(it->first) == newSlots.end() || newSlots.at(it->first).empty()) {
+                characterSprites.erase(it->first);
+                clearSlotParts(it->first);
+                it = currentSlotPaths.erase(it);
+            } else {
+                ++it;
+            }
+        }
+
+        for (const auto& [slot, path] : newSlots) {
+            if (path.empty() || path == "none" || path == "clear") {
+                characterSprites.erase(slot);
+                currentSlotPaths.erase(slot);
+                clearSlotParts(slot);
+                continue;
+            }
+
+            auto pathIt = currentSlotPaths.find(slot);
+            const bool changed = pathIt == currentSlotPaths.end() || pathIt->second != path;
+            if (changed) {
+                currentSlotPaths[slot] = path;
+                clearSlotParts(slot);
+                characterSprites.erase(slot);
+                auto texPtr = getOrLoadTexture(path);
+                if (texPtr) {
+                    sf::Sprite sprite(*texPtr);
+                    auto bounds = sprite.getLocalBounds();
+                    sprite.setOrigin(sf::Vector2f(bounds.size.x * 0.5f, bounds.size.y));
+                    characterSprites.insert_or_assign(slot, sprite);
+                }
+            }
+        }
+
+        if (newParts) {
+            updateCharacterPartsInternal(*newParts);
+        } else {
+            static const CharSlot slots[] = {CharSlot::Left, CharSlot::Center, CharSlot::Right};
+            for (CharSlot slot : slots) {
+                if (!characterSprites.count(slot)) clearSlotParts(slot);
+            }
+        }
+
+        applyActiveColors();
     }
 
     float getScaleFactor() const {
@@ -190,45 +351,56 @@ public:
     // ===== 多槽位角色 =====
     void updateCharacters(const std::map<CharSlot, std::string>& newSlots,
                           std::optional<CharSlot> activeSlot) {
-        // 移除不再使用的槽位
-        for (auto it = currentSlotPaths.begin(); it != currentSlotPaths.end(); ) {
-            if (newSlots.find(it->first) == newSlots.end() || newSlots.at(it->first).empty()) {
-                characterSprites.erase(it->first);
-                it = currentSlotPaths.erase(it);
-            } else {
-                ++it;
-            }
-        }
+        updateCharactersInternal(newSlots, activeSlot, nullptr);
+    }
 
-        // 新增或更新槽位
-        for (const auto& [slot, path] : newSlots) {
-            if (path.empty() || path == "none" || path == "clear") {
-                characterSprites.erase(slot);
-                currentSlotPaths.erase(slot);
-                continue;
-            }
+    void updateCharacters(const std::map<CharSlot, std::string>& newSlots,
+                          std::optional<CharSlot> activeSlot,
+                          const std::map<CharSlot, CharacterParts>& parts) {
+        updateCharactersInternal(newSlots, activeSlot, &parts);
+    }
 
-            if (currentSlotPaths[slot] != path) {
-                currentSlotPaths[slot] = path;
-                auto texPtr = getOrLoadTexture(path);
-                if (texPtr) {
-                    sf::Sprite sprite(*texPtr);
-                    auto bounds = sprite.getLocalBounds();
-                    // 原點設在底部中心
-                    sprite.setOrigin(sf::Vector2f(bounds.size.x * 0.5f, bounds.size.y));
-                    characterSprites.insert_or_assign(slot, sprite);
-                }
-            }
-        }
+    void updateCharacterParts(const std::map<CharSlot, CharacterParts>& parts) {
+        updateCharacterPartsInternal(parts);
+        applyActiveColors();
+    }
 
-        // 更新 activeSlot 的暗調
-        for (auto& [slot, sprite] : characterSprites) {
-            if (!activeSlot.has_value() || activeSlot.value() == slot) {
-                sprite.setColor(sf::Color(255, 255, 255, 255));
-            } else {
-                sprite.setColor(sf::Color(140, 140, 150, 220));
-            }
+    void setLayeredPartsEnabled(bool enabled) {
+        if (layeredPartsEnabled == enabled) return;
+        layeredPartsEnabled = enabled;
+        if (!enabled) {
+            static const CharSlot slots[] = {CharSlot::Left, CharSlot::Center, CharSlot::Right};
+            for (CharSlot slot : slots) clearSlotParts(slot);
         }
+    }
+
+    bool isLayeredPartsEnabled() const {
+        return layeredPartsEnabled;
+    }
+
+    void setBlinkClosed(CharSlot slot, bool closed) {
+        blinkClosed[slotIndex(slot)] = closed;
+    }
+
+    void setMouthOpen(CharSlot slot, bool open) {
+        mouthOpen[slotIndex(slot)] = open;
+    }
+
+    bool isBlinkClosed(CharSlot slot) const {
+        return blinkClosed[slotIndex(slot)];
+    }
+
+    bool isMouthOpen(CharSlot slot) const {
+        return mouthOpen[slotIndex(slot)];
+    }
+
+    bool hasPartSprite(CharSlot slot, CharacterPartKind kind) const {
+        auto it = partSprites.find(slot);
+        return it != partSprites.end() && it->second.count(kind) > 0;
+    }
+
+    size_t getMissingPartLogCount() const {
+        return missingPartLogCount;
     }
 
     // ===== 主繪製 =====
@@ -247,18 +419,36 @@ public:
         // ===== 角色立繪 =====
         for (auto& [slot, sprite] : characterSprites) {
             float posX = getSlotCenterX(slot, windowWidth);
-
-            float currentHeight = sprite.getLocalBounds().size.y;
+            const auto bounds = sprite.getLocalBounds();
+            const float currentHeight = bounds.size.y;
+            float scale = sprite.getScale().x;
             if (currentHeight > 0) {
                 // 目標高度 = 畫面高度 × 縮放係數
                 float targetHeight = windowHeight * scaleFactor;
-                float scale = targetHeight / currentHeight;
+                scale = targetHeight / currentHeight;
                 sprite.setScale(sf::Vector2f(scale, scale));
             }
 
             // 底部對齊畫面底部（讓角色進入對話框）
-            sprite.setPosition(sf::Vector2f(posX, windowHeight + characterBottomOffset));
+            const sf::Vector2f position(posX, windowHeight + characterBottomOffset);
+            const sf::Color color = colorForSlot(activeSlotState, slot);
+            sprite.setColor(color);
+            sprite.setPosition(position);
             target.draw(sprite);
+
+            auto layerIt = partSprites.find(slot);
+            if (layerIt == partSprites.end()) continue;
+
+            for (auto& [kind, partSprite] : layerIt->second) {
+                if (kind == CharacterPartKind::Mouth && !mouthOpen[slotIndex(slot)]) continue;
+                if (kind == CharacterPartKind::Blink && !blinkClosed[slotIndex(slot)]) continue;
+
+                partSprite.setOrigin(sf::Vector2f(bounds.size.x * 0.5f, bounds.size.y));
+                partSprite.setScale(sf::Vector2f(scale, scale));
+                partSprite.setPosition(position);
+                partSprite.setColor(color);
+                target.draw(partSprite);
+            }
         }
 
         // ===== ⚠️ CG 覆蓋層（在角色立繪之上） =====

@@ -34,9 +34,12 @@
 #include "core/Blackboard.hpp"
 #include "core/LRUCache.hpp"
 #include "story/StoryExecutor.hpp"
+#include "story/CharacterStageState.hpp"
 #include "render/DialogueBox.hpp"
 #include "render/ChoiceUI.hpp"
 #include "render/LayerRenderer.hpp"
+#include "render/BlinkController.hpp"
+#include "render/MouthController.hpp"
 #include "render/BacklogUI.hpp"
 #include "render/WeatherSystem.hpp"
 #include "render/GalleryUI.hpp"
@@ -170,7 +173,11 @@ struct GalityApp {
     std::string currentPlayingBgm = "";
     std::string currentWeatherStr = "none";
     std::map<CharSlot, std::string> currentSlots;
+    std::map<CharSlot, CharacterParts> currentSlotParts;
     std::optional<CharSlot> currentActiveSlot = CharSlot::Center;
+    CharacterStageState characterStage;
+    BlinkController blinkController;
+    MouthController mouthController;
 
     sf::Clock deltaClock;
     sf::Color windowBgColor{20, 20, 30, 255};
@@ -189,6 +196,44 @@ struct GalityApp {
         , weatherSystem(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))
         , transitionSystem(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))
     {}
+
+    void configureLayeredPartControllers() {
+        const auto& cp = uiTheme.characterParts;
+        layerRenderer.setLayeredPartsEnabled(cp.enabled);
+        BlinkSettings blinkSettings;
+        blinkSettings.enabled = cp.enabled;
+        blinkSettings.minInterval = cp.blink.minInterval;
+        blinkSettings.maxInterval = cp.blink.maxInterval;
+        blinkSettings.duration = cp.blink.duration;
+        blinkController.configure(blinkSettings);
+
+        MouthSettings mouthSettings;
+        mouthSettings.enabled = cp.enabled && cp.mouth.enabled;
+        mouthSettings.interval = cp.mouth.interval;
+        mouthController.configure(mouthSettings);
+    }
+
+    void syncLayeredPartVisuals() {
+        static const CharSlot slots[] = {CharSlot::Left, CharSlot::Center, CharSlot::Right};
+        for (CharSlot slot : slots) {
+            layerRenderer.setBlinkClosed(slot, blinkController.isClosed(slot));
+            layerRenderer.setMouthOpen(slot, mouthController.isOpen(slot));
+        }
+    }
+
+    void resetLayeredPartControllers() {
+        blinkController.reset();
+        mouthController.reset();
+        syncLayeredPartVisuals();
+    }
+
+    void updateLayeredPartControllers(float deltaTime) {
+        const bool speaking = (dialogueBox.isTyping() && !dialogueBox.isSkipHeld()) ||
+                              audioManager.isVoicePlaying();
+        mouthController.update(deltaTime, speaking, currentActiveSlot, currentSlotParts);
+        blinkController.update(deltaTime, currentSlotParts, transitionSystem.isActive());
+        syncLayeredPartVisuals();
+    }
 
     // ========================================================================
     // 初始化
@@ -337,6 +382,7 @@ struct GalityApp {
             uiTheme.characterScaling.triple,
             uiTheme.characterScaling.bottomOffset
         );
+        configureLayeredPartControllers();
 
         // ⚠️ 註冊紋理快取的記憶體估算器
         textureCache.setSizeEstimator([](const std::shared_ptr<sf::Texture>& tex) -> size_t {
@@ -673,20 +719,12 @@ struct GalityApp {
                 previousBgPath = "";
             }
 
-            if (!currentNode->slotTextures.empty()) {
-                currentSlots = currentNode->slotTextures;
-                currentActiveSlot = currentNode->activeSlot;
-                layerRenderer.updateCharacters(currentSlots, currentActiveSlot);
-            } else if (!currentNode->characterSpritePath.empty()) {
-                currentSlots.clear();
-                currentSlots[CharSlot::Center] = currentNode->characterSpritePath;
-                currentActiveSlot = CharSlot::Center;
-                layerRenderer.setCharacter(currentNode->characterSpritePath);
-            } else {
-                currentSlots.clear();
-                currentActiveSlot = std::nullopt;
-                layerRenderer.setCharacter("");
-            }
+            characterStage.applyNode(*currentNode);
+            currentSlots = characterStage.slots();
+            currentSlotParts = characterStage.parts();
+            currentActiveSlot = characterStage.activeSlot();
+            layerRenderer.updateCharacters(currentSlots, currentActiveSlot, currentSlotParts);
+            resetLayeredPartControllers();
 
             if (!currentNode->cgImagePath.empty()) {
                 if (currentNode->cgImagePath == "clear" || currentNode->cgImagePath == "none") {
@@ -746,8 +784,9 @@ struct GalityApp {
 
             executor.updatePresentationState(
                 previousBgPath,
-                layerRenderer.getCurrentCG(),     // ← 新增：CG 路徑
+                layerRenderer.getCurrentCG(),
                 currentSlots,
+                currentSlotParts,
                 currentActiveSlot,
                 currentWeatherStr,
                 currentPlayingBgm
@@ -777,9 +816,12 @@ struct GalityApp {
 
                 previousBgPath = snapshot.bgImagePath;
                 layerRenderer.setBackground(snapshot.bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
-                currentSlots = snapshot.slotTextures;
-                currentActiveSlot = snapshot.activeSlot;
-                layerRenderer.updateCharacters(currentSlots, currentActiveSlot);
+                characterStage.restore(snapshot.slotTextures, snapshot.slotParts, snapshot.activeSlot);
+                currentSlots = characterStage.slots();
+                currentSlotParts = characterStage.parts();
+                currentActiveSlot = characterStage.activeSlot();
+                layerRenderer.updateCharacters(currentSlots, currentActiveSlot, currentSlotParts);
+                resetLayeredPartControllers();
 
                 // ⚠️ 新增：還原 CG
                 if (!snapshot.cgImagePath.empty()) {
@@ -814,8 +856,9 @@ struct GalityApp {
 
                 executor.updatePresentationState(
                     previousBgPath,
-                    layerRenderer.getCurrentCG(),     // ← 新增
+                    layerRenderer.getCurrentCG(),
                     currentSlots,
+                    currentSlotParts,
                     currentActiveSlot,
                     currentWeatherStr,
                     currentPlayingBgm
@@ -846,6 +889,8 @@ struct GalityApp {
             uiTheme.characterScaling.triple,
             uiTheme.characterScaling.bottomOffset
         );
+        configureLayeredPartControllers();
+        layerRenderer.updateCharacters(currentSlots, currentActiveSlot, currentSlotParts);
         std::cout << "[UIEditor] Reloaded ui_theme.json into runtime UI" << std::endl;
     }
 #endif
@@ -995,9 +1040,12 @@ struct GalityApp {
 
         previousBgPath = snapshot.bgImagePath;
         layerRenderer.setBackground(snapshot.bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
-        currentSlots = snapshot.slotTextures;
-        currentActiveSlot = snapshot.activeSlot;
-        layerRenderer.updateCharacters(currentSlots, currentActiveSlot);
+        characterStage.restore(snapshot.slotTextures, snapshot.slotParts, snapshot.activeSlot);
+        currentSlots = characterStage.slots();
+        currentSlotParts = characterStage.parts();
+        currentActiveSlot = characterStage.activeSlot();
+        layerRenderer.updateCharacters(currentSlots, currentActiveSlot, currentSlotParts);
+        resetLayeredPartControllers();
 
         // ⚠️ 新增：還原 CG
         if (!snapshot.cgImagePath.empty()) {
@@ -1593,6 +1641,7 @@ struct GalityApp {
         }
         postFX.update(deltaTime, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
         dialogueBox.update();
+        updateLayeredPartControllers(deltaTime);
 
         static bool lastVsync = ConfigManager::config.enableVsync;
         if (lastVsync != ConfigManager::config.enableVsync) {

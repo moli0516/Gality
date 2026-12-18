@@ -321,6 +321,10 @@ public:
         return activeBgm.getStatus() == sf::SoundStream::Status::Playing;
     }
 
+    bool isVoicePlaying() const {
+        return voiceSound && voiceSound->getStatus() == sf::Sound::Status::Playing;
+    }
+
     const std::string& getCurrentBgmPath() const {
         return currentBgmPath;
     }
