@@ -145,22 +145,32 @@ python3 devtools/scripts/gen_procedural_face_parts.py \
   assets/characters/senior_normal.png \
   --parts-json /tmp/gality_face_parts/senior_normal/parts.json \
   --out-dir assets/characters \
-  [--force] [--mouth-open-ratio 0.5] [--preview-dir DIR]
+  [--force] [--blink-method curve|curve2|squash] [--squash-ratio 0.18] \
+  [--mouth-open-ratio 0.5] [--preview-dir DIR]
 ```
 
 The tool reads the 28 landmarks and mask PNGs recorded by `detect_face_parts.py`. It refuses to run when `parts.json` has `usable_for_parts` not equal to `true`, and refuses to overwrite an existing output unless `--force` is supplied. It does not modify the base image or any existing input.
 
 Output naming convention (full base canvas size, RGBA, transparent outside the drawn region; clipped to the detector masks):
 
-- `<base stem>_blink.png`: eye-region skin fill with a curved closed-eye line and small outer lash flick, using colors sampled from the base image. `eye_left_mask.png` and `eye_right_mask.png` clip the corresponding eyes.
+- `<base stem>_blink.png`: blink part. The selected `--blink-method` controls the eye rendering. `eye_left_mask.png` and `eye_right_mask.png` clip the corresponding eyes.
 - `<base stem>_mouth_open.png`: open-mouth interior with darker red-brown shading, a lighter tongue ellipse, and a thin upper-lip line. Width follows the detected mouth width; open height is `--mouth-open-ratio` times mouth width (default `0.5`). `mouth_open_mask.png` clips it.
+
+### Blink methods
+
+The generator currently supports three procedural blink methods. `curve` remains the default until the comparison candidate is selected; `curve2` and `squash` are available for side-by-side evaluation.
+
+- `--blink-method curve` (previous default): fills the eye landmark hull and draws a simple closed-eye arc with a fixed thin line and outer lash flick. It can leave the original thick upper-lash band or lower-lid line visible as a ghost/double line when the fill hull is smaller than the drawn eye.
+- `--blink-method curve2`: measures a full eye fill region from the eye hull plus connected dark lash/outline pixels inside the eye mask (restricted to the mask, using connected components), covers the whole eye including the original upper-lash band and lower lid, then draws a lowered closed-eye curve. The curve drops by `35%` of eye height below the original upper-lid curve; thickness is derived from the median original lash-band thickness across the eye width and shared by both eyes; color is sampled from the original lash line; the outer lash flick is retained. Rendering uses 4x supersampling and mask-clipped, feathered fill edges. Trade-off: removes the double-line problem and keeps both eyes consistent, but the new line can look heavier or more uniform than the original art and depends on the relative-darkness threshold.
+- `--blink-method squash`: uses the same measured full eye region, squashes the original eye pixels vertically toward the upper-lash boundary by `--squash-ratio` (default `0.18`), keeps only dark low-saturation lash/outline pixels relative to the sampled lash color (dropping iris/sclera colors), and composites them over a feathered skin-colored fill of the original region. The same ratio and lash-color thresholds are used for both eyes; rendering uses 4x supersampling and mask clipping. Trade-off: preserves the original art's lash style and typically looks more natural, but fine lashes can be dropped, some dark non-lash pixels may remain, and the result can look flatter/thinner. Larger ratios preserve more open-eye height; smaller ratios make a tighter closed line.
 
 An optional `--preview-dir DIR` writes verification previews outside the repository: `base_crop.png`, `blink_composite.png`, `mouth_composite.png`, and `compare.png` (side-by-side 3x face crops with labels).
 
 Limitations:
 
-- Hair strands crossing an eye or mouth will be covered by the procedural fill; the tool does not erase hair strands outside the eye/mouth polygons.
+- Hair strands crossing an eye or mouth will be covered by the procedural fill; the tool does not erase hair strands outside the eye/mouth polygons. Hair pixels inside the eye mask may be overpainted, while hair outside the mask is left untouched.
 - **Glasses are unsupported.** Glasses frames can be overwritten or confused by the eye fill and closed-eye line; do not run this tool for characters such as `president_normal.png` without expecting cleanup work.
 - Characters with unusable detection results should not use these parts. For example, `senior_corrupt.png` has `review` mouth/mouth-open regions and should be rejected rather than run.
 - The result is a simple placeholder look (flat skin fill, simple curved lash line, simple mouth shape), suitable for demos and engine tests but not final art. Hand-drawn parts are recommended for final character art.
+- Both `curve2` and `squash` rely on darkness/saturation thresholds relative to sampled skin and lash colors; they are meant as placeholder demos, not production-quality replacements for hand-drawn blink frames.
 - This tool produces only placeholder PNG parts; it does not generate or alter final artwork.
