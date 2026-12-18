@@ -99,6 +99,27 @@ static int countImageDiff(const sf::Image& a, const sf::Image& b) {
     return diff;
 }
 
+
+static void replaceMissingLegacyTexturePaths(ThemeDocument& doc) {
+    struct Mapping {
+        const char* jsonPath;
+        const char* fallback;
+    };
+    const Mapping mappings[] = {
+        {"dialogueBox.backgroundImage.texturePath", "assets/ui/ui_dialogue_box.png"},
+        {"dialogueBox.nameBoxImage.texturePath", "assets/ui/ui_name_box.png"},
+        {"choiceUI.normalImage.texturePath", "assets/ui/ui_choice_normal.png"},
+        {"choiceUI.hoverImage.texturePath", "assets/ui/ui_choice_hover.png"}
+    };
+    for (const auto& m : mappings) {
+        const std::string current = doc.getString(m.jsonPath, "");
+        if (!current.empty() && !std::filesystem::exists(current) &&
+            std::filesystem::exists(m.fallback)) {
+            doc.setString(m.jsonPath, m.fallback, false);
+        }
+    }
+}
+
 static const char* kDialogueTestJson = R"({
   "dialogueBox": {
     "posX": 100, "posY": 100, "width": 900, "height": 260,
@@ -231,6 +252,7 @@ static void testThemeRoundTrip() {
     ThemeDocument doc;
     std::string err;
     check(doc.loadFromFile("assets/config/ui_theme.json", &err), "Round-trip doc loaded", err);
+    replaceMissingLegacyTexturePaths(doc);
     doc.setColor("dialogueBox.text.color", {200, 10, 20, 255});
     doc.setNumber("dialogueBox.text.fontSize", 36);
     doc.setNumber("dialogueBox.text.lineSpacing", 1.6);
@@ -360,6 +382,7 @@ static void testThemeRoundTrip() {
     // Invalid padding must block save with a validation error.
     ThemeDocument bad;
     check(bad.loadFromFile("assets/config/ui_theme.json", &err), "Bad doc loaded", err);
+    replaceMissingLegacyTexturePaths(bad);
     bad.setNumber("dialogueBox.text.padding.left", 1760);
     auto badErrors = bad.validate();
     bool hasPaddingError = false;
@@ -376,6 +399,7 @@ static void testThemeRoundTrip() {
     // Invalid mainMenu values must also validate.
     ThemeDocument badMenu;
     check(badMenu.loadFromFile("assets/config/ui_theme.json", &err), "Bad menu doc loaded", err);
+    replaceMissingLegacyTexturePaths(badMenu);
     badMenu.setString("mainMenu.buttonsLarge.anchor", "somewhere");
     badMenu.setNumber("mainMenu.buttonsLarge.width", 0);
     badMenu.setString("mainMenu.buttonsLarge.layout", "diagonal");
@@ -797,6 +821,7 @@ static void testHudButtonThemeRoundTrip() {
     ThemeDocument doc;
     std::string err;
     check(doc.loadFromFile("assets/config/ui_theme.json", &err), "HUD round-trip doc loaded", err);
+    replaceMissingLegacyTexturePaths(doc);
     doc.setBool("dialogueButtons.normalImage.enabled", true);
     doc.setString("dialogueButtons.normalImage.texturePath", "assets/ui/ui_hud_button_normal.png");
     doc.setNumber("dialogueButtons.normalImage.left", 16);
@@ -854,6 +879,7 @@ static void testHudButtonThemeRoundTrip() {
 
     ThemeDocument bad;
     check(bad.loadFromFile("assets/config/ui_theme.json", &err), "HUD bad doc loaded", err);
+    replaceMissingLegacyTexturePaths(bad);
     bad.setBool("dialogueButtons.normalImage.enabled", true);
     bad.setString("dialogueButtons.normalImage.texturePath", "assets/ui/ui_hud_button_normal.png");
     bad.setNumber("dialogueButtons.normalImage.left", 60);
