@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <functional>
+#include <optional>
 
 class Blackboard;
 
@@ -18,6 +19,54 @@ enum class NodeType {
     Choice,
     Action,
     Condition
+};
+
+enum class CharacterPartKind {
+    Overlay,
+    Mouth,
+    Blink
+};
+
+struct CharacterParts {
+    std::string blink;
+    std::string mouth;
+    std::string overlay;
+
+    bool empty() const {
+        return blink.empty() && mouth.empty() && overlay.empty();
+    }
+
+    std::string& field(CharacterPartKind kind) {
+        switch (kind) {
+            case CharacterPartKind::Overlay: return overlay;
+            case CharacterPartKind::Mouth:   return mouth;
+            case CharacterPartKind::Blink:   return blink;
+        }
+        return overlay;
+    }
+
+    const std::string& field(CharacterPartKind kind) const {
+        switch (kind) {
+            case CharacterPartKind::Overlay: return overlay;
+            case CharacterPartKind::Mouth:   return mouth;
+            case CharacterPartKind::Blink:   return blink;
+        }
+        return overlay;
+    }
+
+    bool operator==(const CharacterParts& other) const {
+        return blink == other.blink && mouth == other.mouth && overlay == other.overlay;
+    }
+
+    bool operator!=(const CharacterParts& other) const {
+        return !(*this == other);
+    }
+};
+
+struct CharacterPartDirectives {
+    std::optional<std::string> blink;
+    std::optional<std::string> mouth;
+    std::optional<std::string> overlay;
 };
 
 struct VariableMutation {
@@ -64,7 +113,11 @@ public:
     float transitionDuration = 1.0f;
 
     std::map<CharSlot, std::string> slotTextures;
-    CharSlot activeSlot = CharSlot::Center;
+    std::map<CharSlot, std::string> slotBaseDirectives;
+    std::map<CharSlot, CharacterParts> slotParts;
+    std::map<CharSlot, CharacterPartDirectives> slotPartDirectives;
+    std::optional<CharSlot> activeSlot = CharSlot::Center;
+    bool activeSlotSpecified = false;
 
     std::vector<ChoiceOption> choices;
 

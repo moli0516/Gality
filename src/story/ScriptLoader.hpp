@@ -92,11 +92,17 @@ public:
             node->nextNodeId = item.value("next", "");
 
             std::map<CharSlot, std::string> slots;
-            if (item.contains("char_left")) slots[CharSlot::Left] = item["char_left"];
-            if (item.contains("char_center")) slots[CharSlot::Center] = item["char_center"];
-            else if (item.contains("char")) slots[CharSlot::Center] = item["char"];
-            else if (item.contains("character")) slots[CharSlot::Center] = item["character"];
-            if (item.contains("char_right")) slots[CharSlot::Right] = item["char_right"];
+            auto readBaseDirective = [&](const char* key, CharSlot slot) {
+                if (!item.contains(key) || !item[key].is_string()) return;
+                const std::string value = item[key].get<std::string>();
+                node->slotBaseDirectives[slot] = value;
+                if (!value.empty()) slots[slot] = value;
+            };
+            readBaseDirective("char_left", CharSlot::Left);
+            if (item.contains("char_center")) readBaseDirective("char_center", CharSlot::Center);
+            else if (item.contains("char")) readBaseDirective("char", CharSlot::Center);
+            else if (item.contains("character")) readBaseDirective("character", CharSlot::Center);
+            readBaseDirective("char_right", CharSlot::Right);
 
             for (auto it = slots.begin(); it != slots.end(); ) {
                 if (it->second.empty()) it = slots.erase(it);
@@ -108,11 +114,42 @@ public:
                 node->characterSpritePath = slots[CharSlot::Center];
             }
 
-            if (item.contains("active_char")) {
-                std::string act = item["active_char"];
+            auto readPartDirective = [&](const char* key, CharSlot slot, CharacterPartKind kind) {
+                if (!item.contains(key) || !item[key].is_string()) return;
+                const std::string value = item[key].get<std::string>();
+                auto& directives = node->slotPartDirectives[slot];
+                if (kind == CharacterPartKind::Blink) directives.blink = value;
+                else if (kind == CharacterPartKind::Mouth) directives.mouth = value;
+                else directives.overlay = value;
+
+                std::string& field = node->slotParts[slot].field(kind);
+                if (value.empty()) field.clear();
+                else field = value;
+            };
+            readPartDirective("blink_left", CharSlot::Left, CharacterPartKind::Blink);
+            readPartDirective("blink", CharSlot::Center, CharacterPartKind::Blink);
+            readPartDirective("blink_center", CharSlot::Center, CharacterPartKind::Blink);
+            readPartDirective("blink_right", CharSlot::Right, CharacterPartKind::Blink);
+            readPartDirective("mouth_left", CharSlot::Left, CharacterPartKind::Mouth);
+            readPartDirective("mouth", CharSlot::Center, CharacterPartKind::Mouth);
+            readPartDirective("mouth_center", CharSlot::Center, CharacterPartKind::Mouth);
+            readPartDirective("mouth_right", CharSlot::Right, CharacterPartKind::Mouth);
+            readPartDirective("overlay_left", CharSlot::Left, CharacterPartKind::Overlay);
+            readPartDirective("overlay", CharSlot::Center, CharacterPartKind::Overlay);
+            readPartDirective("overlay_center", CharSlot::Center, CharacterPartKind::Overlay);
+            readPartDirective("overlay_right", CharSlot::Right, CharacterPartKind::Overlay);
+            for (auto it = node->slotParts.begin(); it != node->slotParts.end(); ) {
+                if (it->second.empty()) it = node->slotParts.erase(it);
+                else ++it;
+            }
+
+            if (item.contains("active_char") && item["active_char"].is_string()) {
+                node->activeSlotSpecified = true;
+                const std::string act = item["active_char"].get<std::string>();
                 if (act == "left") node->activeSlot = CharSlot::Left;
                 else if (act == "center") node->activeSlot = CharSlot::Center;
                 else if (act == "right") node->activeSlot = CharSlot::Right;
+                else node->activeSlot = std::nullopt;
             }
 
             node->bgImagePath = node->bg;
