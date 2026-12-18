@@ -17,7 +17,15 @@ demo.ipynb "Contour Definition" cell (28 landmarks):
 
 Usage:
   python devtools/scripts/detect_face_parts.py INPUT.png --out-dir DIR \
-      [--padding N] [--device auto|cpu|mps]
+      [--padding N] [--eye-padding N] [--mouth-padding N] [--include-brows] \
+      [--mouth-extend-down N] [--mouth-extend-side N] \
+      [--min-landmark-score S] [--device auto|cpu|mps]
+
+Outputs:
+  eyes_mask.png, eye_left_mask.png, eye_right_mask.png, mouth_mask.png,
+  mouth_open_mask.png, preview.png, overlay.png, parts.json
+
+This tool is analysis-only: it does not generate or alter artwork.
 
 Exit behavior:
   * No face detected or detector confidence below MIN_FACE_CONFIDENCE -> non-zero
@@ -37,13 +45,24 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 TOOL_NAME = "detect_face_parts"
-TOOL_VERSION = "0.1.0"
+TOOL_VERSION = "0.2.0"
 FACE_DETECTOR_NAME = "yolov3"
 LANDMARK_MODEL_NAME = "hrnetv2"
 LANDMARK_COUNT = 28
 MIN_FACE_CONFIDENCE = 0.5
 DEFAULT_PADDING = 4
 FEATHER_RADIUS = 2.0
+DEFAULT_MIN_LANDMARK_SCORE = 0.3
+DEFAULT_MOUTH_EXTEND_DOWN_RATIO = 0.6
+MIN_MOUTH_EXTEND_DOWN_PX = 12.0
+DEFAULT_MOUTH_EXTEND_SIDE_RATIO = 0.15
+OVERLAY_OPACITY = 0.45
+
+EYE_NAMING_NOTE = (
+    "eye_left and eye_right refer to image-left and image-right in the image "
+    "(viewer's perspective, not character anatomy); 'left' means image-left "
+    "(smaller x coordinates), 'right' means image-right (larger x coordinates)."
+)
 
 # Official contour grouping from hysts/anime-face-detector demo.ipynb.
 FACE_BOTTOM_OUTLINE = tuple(range(0, 5))
@@ -68,14 +87,23 @@ LANDMARK_LAYOUT: Dict[str, Tuple[int, ...]] = {
     "mouth_outline": MOUTH_OUTLINE,
 }
 
+LEFT_EYE_LANDMARKS = LEFT_EYE_TOP + LEFT_EYE_BOTTOM
+RIGHT_EYE_LANDMARKS = RIGHT_EYE_TOP + RIGHT_EYE_BOTTOM
 EYE_LANDMARK_GROUPS: Dict[str, Tuple[int, ...]] = {
-    "left_eye": LEFT_EYE_TOP + LEFT_EYE_BOTTOM,
-    "right_eye": RIGHT_EYE_TOP + RIGHT_EYE_BOTTOM,
+    "left_eye": LEFT_EYE_LANDMARKS,
+    "right_eye": RIGHT_EYE_LANDMARKS,
 }
 MOUTH_LANDMARK_GROUP = MOUTH_OUTLINE
 
+LOW_CONFIDENCE_GROUPS: Tuple[Tuple[str, str, Tuple[int, ...]], ...] = (
+    ("left eye", "left_eye", LEFT_EYE_LANDMARKS),
+    ("right eye", "right_eye", RIGHT_EYE_LANDMARKS),
+    ("mouth", "mouth", MOUTH_OUTLINE),
+)
+
 Point = Tuple[float, float]
 Polygon = List[Point]
+RegionMaskSpec = Tuple[str, Sequence[Polygon], Any, Tuple[int, int, int]]
 
 
 class ToolError(RuntimeError):
@@ -121,13 +149,31 @@ def convex_hull(points: Iterable[Sequence[float]]) -> Polygon:
     return hull if len(hull) >= 3 else pts
 
 
-def build_eye_polygons(landmarks: Sequence[Sequence[float]]) -> List[Polygon]:
+def build_eye_side_polygons(
+    landmarks: Sequence[Sequence[float]],
+    eye_indices: Sequence[int],
+    brow_indices: Sequence[int],
+    include_brows: bool = False,
+) -> List[Polygon]:
     polygons: List[Polygon] = []
-    for indices in EYE_LANDMARK_GROUPS.values():
-        poly = convex_hull([landmarks[i] for i in indices])
-        if len(poly) >= 3:
-            polygons.append(poly)
+    eye_poly = convex_hull([landmarks[i] for i in eye_indices])
+    if len(eye_poly) >= 3:
+        polygons.append(eye_poly)
+    if include_brows:
+        brow_poly = convex_hull([landmarks[i] for i in brow_indices])
+        if len(brow_poly) >= 3:
+            polygons.append(brow_poly)
     return polygons
+
+
+def build_eye_polygons(
+    landmarks: Sequence[Sequence[float]],
+    include_brows: bool = False,
+) -> List[Polygon]:
+    return (
+        build_eye_side_polygons(landmarks, LEFT_EYE_LANDMARKS, LEFT_EYEBROW, include_brows)
+        + build_eye_side_polygons(landmarks, RIGHT_EYE_LANDMARKS, RIGHT_EYEBROW, include_brows)
+    )
 
 
 def build_mouth_polygons(landmarks: Sequence[Sequence[float]]) -> List[Polygon]:
@@ -179,6 +225,22 @@ def alpha_bbox(alpha_image: Any) -> List[int] | None:
     return [int(left), int(top), int(right - 1), int(bottom - 1)]
 
 
+def bbox_to_xywh(bbox: Sequence[int]) -> List[int]:
+    """Convert an inclusive [x0, y0, x1, y1] bbox to [x, y, width, height]."""
+    x0, y0, x1, y1 = (int(v) for v in bbox)
+    return [x0, y0, x1 - x0 + 1, y1 - y0 + 1]
+
+
+def polygons_bbox(polygons: Sequence[Polygon]) -> List[int] | None:
+    points = [p for poly in polygons for p in poly]
+    if not points:
+        return None
+    xs = [float(p[0]) for p in points]
+    ys = [float(p[1]) for p in points]
+    return [int(math.floor(min(xs))), int(math.floor(min(ys))),
+            int(math.ceil(max(xs))), int(math.ceil(max(ys)))]
+
+
 def make_region_binary(size: Tuple[int, int], polygons: Sequence[Polygon], padding: int):
     """Rasterize polygons and dilate by padding pixels; returns PIL 'L' image."""
     from PIL import Image, ImageDraw, ImageFilter
@@ -214,6 +276,15 @@ def make_mask_alpha(
     return feather_alpha(binary, feather_radius)
 
 
+def make_rgba_from_alpha(alpha_image: Any):
+    """White RGB with the given alpha; transparent outside the region."""
+    from PIL import Image
+
+    mask = Image.new("RGBA", alpha_image.size, (255, 255, 255, 0))
+    mask.putalpha(alpha_image)
+    return mask
+
+
 def make_mask_rgba(
     size: Tuple[int, int],
     polygons: Sequence[Polygon],
@@ -221,40 +292,249 @@ def make_mask_rgba(
     feather_radius: float = FEATHER_RADIUS,
 ):
     """White RGB with feathered alpha for the region; transparent elsewhere."""
-    from PIL import Image
+    return make_rgba_from_alpha(make_mask_alpha(size, polygons, padding, feather_radius))
 
+
+def render_mask_region(
+    size: Tuple[int, int],
+    polygons: Sequence[Polygon],
+    padding: int,
+    feather_radius: float = FEATHER_RADIUS,
+):
+    """Return (RGBA mask image, feathered alpha image) for a polygon region."""
     alpha = make_mask_alpha(size, polygons, padding, feather_radius)
-    mask = Image.new("RGBA", size, (255, 255, 255, 0))
-    mask.putalpha(alpha)
-    return mask
+    return make_rgba_from_alpha(alpha), alpha
+
+
+def resolve_mask_paddings(
+    padding: int,
+    eye_padding: int | None,
+    mouth_padding: int | None,
+) -> Tuple[int, int, int]:
+    base = int(padding)
+    eyes = base if eye_padding is None else int(eye_padding)
+    mouth = base if mouth_padding is None else int(mouth_padding)
+    if base < 0:
+        raise ValueError("--padding must be >= 0")
+    if eyes < 0:
+        raise ValueError("--eye-padding must be >= 0")
+    if mouth < 0:
+        raise ValueError("--mouth-padding must be >= 0")
+    return base, eyes, mouth
+
+
+def resolve_mouth_extension(
+    mouth_landmark_bbox: Sequence[int],
+    extend_down: float | None,
+    extend_side: float | None,
+) -> Dict[str, Any]:
+    mouth_width_px = max(1, int(mouth_landmark_bbox[2]) - int(mouth_landmark_bbox[0]) + 1)
+    default_down = max(MIN_MOUTH_EXTEND_DOWN_PX, DEFAULT_MOUTH_EXTEND_DOWN_RATIO * mouth_width_px)
+    default_side = DEFAULT_MOUTH_EXTEND_SIDE_RATIO * mouth_width_px
+    down = default_down if extend_down is None else float(extend_down)
+    side = default_side if extend_side is None else float(extend_side)
+    if down < 0:
+        raise ValueError("--mouth-extend-down must be >= 0")
+    if side < 0:
+        raise ValueError("--mouth-extend-side must be >= 0")
+    return {
+        "mouth_width_px": mouth_width_px,
+        "down_px": down,
+        "side_px": side,
+        "used_default_down": extend_down is None,
+        "used_default_side": extend_side is None,
+        "default_down_px": default_down,
+        "default_side_px": default_side,
+        "default_down_ratio": DEFAULT_MOUTH_EXTEND_DOWN_RATIO,
+        "default_down_min_px": MIN_MOUTH_EXTEND_DOWN_PX,
+        "default_side_ratio": DEFAULT_MOUTH_EXTEND_SIDE_RATIO,
+    }
+
+
+def extend_mouth_polygons(
+    polygons: Sequence[Polygon],
+    extend_down: float,
+    extend_side: float,
+    canvas_width: int,
+    canvas_height: int,
+) -> List[Polygon]:
+    """Extend the mouth hull downward and widen it sideways, clamped to canvas."""
+    if not polygons:
+        return []
+    if extend_down < 0 or extend_side < 0:
+        raise ValueError("Mouth extensions must be >= 0")
+    base_points = [p for poly in polygons for p in poly]
+    if not base_points:
+        return []
+
+    max_x = max(x for x, _ in base_points)
+    min_x = min(x for x, _ in base_points)
+    old_width = max_x - min_x
+
+    extended = list(base_points) + [(x, y + extend_down) for x, y in base_points]
+    if old_width > 0:
+        new_width = old_width + 2.0 * extend_side
+        scale_x = new_width / old_width
+    else:
+        scale_x = 1.0
+
+    transformed: Polygon = []
+    max_allowed_x = max(0.0, float(canvas_width - 1))
+    max_allowed_y = max(0.0, float(canvas_height - 1))
+    for x, y in extended:
+        if old_width > 0:
+            new_x = (min_x - extend_side) + (x - min_x) * scale_x
+        else:
+            new_x = x
+        new_x = min(max(0.0, new_x), max_allowed_x)
+        new_y = min(max(0.0, y), max_allowed_y)
+        transformed.append((new_x, new_y))
+
+    hull = convex_hull(transformed)
+    return [hull] if len(hull) >= 3 else []
 
 
 def compute_geometry(
     landmarks: Sequence[Sequence[float]],
     width: int,
     height: int,
+    include_brows: bool = False,
 ) -> Dict[str, Any]:
     if len(landmarks) < LANDMARK_COUNT:
         raise ValueError(f"Expected {LANDMARK_COUNT} landmarks, got {len(landmarks)}")
 
-    eye_polygons = build_eye_polygons(landmarks)
+    left_used = sorted(LEFT_EYE_LANDMARKS + (LEFT_EYEBROW if include_brows else ()))
+    right_used = sorted(RIGHT_EYE_LANDMARKS + (RIGHT_EYEBROW if include_brows else ()))
+    left_polygons = build_eye_side_polygons(
+        landmarks, LEFT_EYE_LANDMARKS, LEFT_EYEBROW, include_brows
+    )
+    right_polygons = build_eye_side_polygons(
+        landmarks, RIGHT_EYE_LANDMARKS, RIGHT_EYEBROW, include_brows
+    )
+    if not left_polygons:
+        raise ValueError("Image-left eye landmark group is degenerate")
+    if not right_polygons:
+        raise ValueError("Image-right eye landmark group is degenerate")
     mouth_polygons = build_mouth_polygons(landmarks)
-    if not eye_polygons:
-        raise ValueError("Eye landmark group is degenerate")
     if not mouth_polygons:
         raise ValueError("Mouth landmark group is degenerate")
 
-    eye_points = [p for poly in eye_polygons for p in poly]
-    mouth_points = [p for poly in mouth_polygons for p in poly]
+    left_bbox = clamp_bbox([landmarks[i] for i in left_used], width, height)
+    right_bbox = clamp_bbox([landmarks[i] for i in right_used], width, height)
+    mouth_bbox = clamp_bbox(
+        [landmarks[i] for i in MOUTH_LANDMARK_GROUP], width, height
+    )
+    eye_polygons = left_polygons + right_polygons
+
     return {
         "eyes": {
-            "landmark_bbox": clamp_bbox(eye_points, width, height),
+            "landmark_bbox": union_bboxes([left_bbox, right_bbox]),
             "polygons": [[[x, y] for x, y in poly] for poly in eye_polygons],
+            "eye_left": {
+                "image_side": "image-left",
+                "landmarks_used": left_used,
+                "eye_landmarks": list(LEFT_EYE_LANDMARKS),
+                "eyebrow_landmarks_used": list(LEFT_EYEBROW) if include_brows else [],
+                "landmark_bbox": left_bbox,
+                "polygons": [[[x, y] for x, y in poly] for poly in left_polygons],
+            },
+            "eye_right": {
+                "image_side": "image-right",
+                "landmarks_used": right_used,
+                "eye_landmarks": list(RIGHT_EYE_LANDMARKS),
+                "eyebrow_landmarks_used": list(RIGHT_EYEBROW) if include_brows else [],
+                "landmark_bbox": right_bbox,
+                "polygons": [[[x, y] for x, y in poly] for poly in right_polygons],
+            },
         },
         "mouth": {
-            "landmark_bbox": clamp_bbox(mouth_points, width, height),
+            "landmark_bbox": mouth_bbox,
             "polygons": [[[x, y] for x, y in poly] for poly in mouth_polygons],
         },
+    }
+
+
+def collect_low_confidence(
+    landmarks: Sequence[Sequence[float]],
+    min_score: float = DEFAULT_MIN_LANDMARK_SCORE,
+) -> List[Dict[str, Any]]:
+    entries: List[Dict[str, Any]] = []
+    threshold = float(min_score)
+    for group_label, region_key, indices in LOW_CONFIDENCE_GROUPS:
+        for index in indices:
+            point = landmarks[index]
+            score = float(point[2]) if len(point) > 2 else 0.0
+            if score < threshold:
+                entries.append({
+                    "index": int(index),
+                    "name": landmark_name(index),
+                    "group": group_label,
+                    "region": region_key,
+                    "x": round(float(point[0]), 3),
+                    "y": round(float(point[1]), 3),
+                    "confidence": round(score, 6),
+                    "min_score": threshold,
+                })
+    return entries
+
+
+def low_confidence_warnings(
+    entries: Sequence[Dict[str, Any]],
+    min_score: float = DEFAULT_MIN_LANDMARK_SCORE,
+) -> List[str]:
+    lines = []
+    for entry in entries:
+        lines.append(
+            f"[{TOOL_NAME}] WARNING: low-confidence {entry['group']} landmark "
+            f"{entry['name']} (index {entry['index']}) "
+            f"confidence={float(entry['confidence']):.4f} "
+            f"< min-landmark-score {float(min_score):g}"
+        )
+    return lines
+
+
+def log_low_confidence_warnings(
+    entries: Sequence[Dict[str, Any]],
+    min_score: float = DEFAULT_MIN_LANDMARK_SCORE,
+) -> None:
+    for line in low_confidence_warnings(entries, min_score):
+        print(line, file=sys.stderr)
+
+
+def region_quality_fields(
+    label: str,
+    entries: Sequence[Dict[str, Any]],
+    min_score: float,
+) -> Dict[str, str]:
+    threshold = float(min_score)
+    if not entries:
+        return {
+            "quality": "ok",
+            "quality_reason": f"all {label} landmarks >= min-landmark-score {threshold:g}",
+        }
+    details = ", ".join(
+        f"{entry['name']} ({float(entry['confidence']):.4f})" for entry in entries
+    )
+    return {
+        "quality": "review",
+        "quality_reason": (
+            f"{len(entries)} {label} landmark(s) below min-landmark-score "
+            f"{threshold:g}: {details}"
+        ),
+    }
+
+
+def _as_bbox(value: Sequence[int] | None) -> List[int] | None:
+    if value is None:
+        return None
+    return [int(v) for v in value]
+
+
+def _bbox_fields(bbox: Sequence[int] | None) -> Dict[str, Any]:
+    normalized = _as_bbox(bbox)
+    return {
+        "mask_bbox": normalized,
+        "mask_bbox_xywh": bbox_to_xywh(normalized) if normalized is not None else None,
     }
 
 
@@ -269,13 +549,33 @@ def build_parts_document(
     device: str,
     versions: Dict[str, str],
     geometry: Dict[str, Any] | None = None,
-    eye_mask_bbox: Sequence[int] | None = None,
-    mouth_mask_bbox: Sequence[int] | None = None,
+    mask_bboxes: Dict[str, Sequence[int] | None] | None = None,
+    include_brows: bool = False,
+    eye_padding: int | None = None,
+    mouth_padding: int | None = None,
+    min_landmark_score: float = DEFAULT_MIN_LANDMARK_SCORE,
+    mouth_extension: Dict[str, Any] | None = None,
+    mouth_open_polygons: Sequence[Polygon] | None = None,
+    low_confidence: Sequence[Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     if len(landmarks) != LANDMARK_COUNT:
         raise ValueError(f"Expected {LANDMARK_COUNT} landmarks, got {len(landmarks)}")
     if geometry is None:
-        geometry = compute_geometry(landmarks, width, height)
+        geometry = compute_geometry(landmarks, width, height, include_brows=include_brows)
+
+    padding = int(padding)
+    resolved_eye_padding = padding if eye_padding is None else int(eye_padding)
+    resolved_mouth_padding = padding if mouth_padding is None else int(mouth_padding)
+    if mouth_extension is None:
+        mouth_extension = resolve_mouth_extension(
+            geometry["mouth"]["landmark_bbox"], None, None
+        )
+    if mouth_open_polygons is None:
+        mouth_open_polygons = geometry["mouth"]["polygons"]
+    bboxes = mask_bboxes or {}
+    low_entries = list(low_confidence) if low_confidence is not None else collect_low_confidence(
+        landmarks, min_landmark_score
+    )
 
     landmark_entries = []
     scores = []
@@ -290,6 +590,37 @@ def build_parts_document(
             "y": round(y, 3),
             "confidence": round(score, 6),
         })
+
+    left_entries = [entry for entry in low_entries if entry["region"] == "left_eye"]
+    right_entries = [entry for entry in low_entries if entry["region"] == "right_eye"]
+    mouth_entries = [entry for entry in low_entries if entry["region"] == "mouth"]
+    left_quality = region_quality_fields("left eye", left_entries, min_landmark_score)
+    right_quality = region_quality_fields("right eye", right_entries, min_landmark_score)
+    eyes_quality = region_quality_fields("eye", left_entries + right_entries, min_landmark_score)
+    mouth_quality = region_quality_fields("mouth", mouth_entries, min_landmark_score)
+    mouth_open_quality = {
+        "quality": mouth_quality["quality"],
+        "quality_reason": "derived from mouth region; " + mouth_quality["quality_reason"],
+    }
+
+    extension_doc = {
+        "down_px": round(float(mouth_extension["down_px"]), 3),
+        "side_px": round(float(mouth_extension["side_px"]), 3),
+        "mouth_width_px": int(mouth_extension["mouth_width_px"]),
+        "used_default_down": bool(mouth_extension["used_default_down"]),
+        "used_default_side": bool(mouth_extension["used_default_side"]),
+        "default_down_ratio": float(mouth_extension["default_down_ratio"]),
+        "default_down_min_px": float(mouth_extension["default_down_min_px"]),
+        "default_side_ratio": float(mouth_extension["default_side_ratio"]),
+    }
+
+    eye_left_geom = geometry["eyes"]["eye_left"]
+    eye_right_geom = geometry["eyes"]["eye_right"]
+    eye_left_bbox_fields = _bbox_fields(bboxes.get("eye_left"))
+    eye_right_bbox_fields = _bbox_fields(bboxes.get("eye_right"))
+    eyes_bbox_fields = _bbox_fields(bboxes.get("eyes"))
+    mouth_bbox_fields = _bbox_fields(bboxes.get("mouth"))
+    mouth_open_bbox_fields = _bbox_fields(bboxes.get("mouth_open"))
 
     return {
         "tool": {
@@ -317,26 +648,69 @@ def build_parts_document(
             "height": int(height),
         },
         "device": device,
-        "padding": int(padding),
+        "padding": padding,
+        "eye_padding": resolved_eye_padding,
+        "mouth_padding": resolved_mouth_padding,
+        "include_brows": bool(include_brows),
         "feather_radius": float(FEATHER_RADIUS),
         "bbox_convention": "inclusive_pixel_xyxy",
+        "mask_bbox_xywh_convention": "canvas_pixel_xywh",
         "detector_confidence": round(float(confidence), 6),
         "face_bbox": [round(float(v), 3) for v in face_bbox],
+        "min_landmark_score": round(float(min_landmark_score), 6),
         "landmark_confidence": {
             "min": round(min(scores), 6),
             "mean": round(sum(scores) / len(scores), 6),
             "max": round(max(scores), 6),
         },
+        "low_confidence": low_entries,
         "landmarks": landmark_entries,
         "eyes": {
+            "mask_file": "eyes_mask.png",
+            "naming": EYE_NAMING_NOTE,
             "landmark_bbox": geometry["eyes"]["landmark_bbox"],
-            "mask_bbox": list(eye_mask_bbox) if eye_mask_bbox is not None else None,
+            **eyes_bbox_fields,
             "polygons": geometry["eyes"]["polygons"],
+            **eyes_quality,
+            "eye_left": {
+                "mask_file": "eye_left_mask.png",
+                "image_side": eye_left_geom["image_side"],
+                "landmarks_used": eye_left_geom["landmarks_used"],
+                "eye_landmarks": eye_left_geom["eye_landmarks"],
+                "eyebrow_landmarks_used": eye_left_geom["eyebrow_landmarks_used"],
+                "landmark_bbox": eye_left_geom["landmark_bbox"],
+                **eye_left_bbox_fields,
+                "polygons": eye_left_geom["polygons"],
+                **left_quality,
+            },
+            "eye_right": {
+                "mask_file": "eye_right_mask.png",
+                "image_side": eye_right_geom["image_side"],
+                "landmarks_used": eye_right_geom["landmarks_used"],
+                "eye_landmarks": eye_right_geom["eye_landmarks"],
+                "eyebrow_landmarks_used": eye_right_geom["eyebrow_landmarks_used"],
+                "landmark_bbox": eye_right_geom["landmark_bbox"],
+                **eye_right_bbox_fields,
+                "polygons": eye_right_geom["polygons"],
+                **right_quality,
+            },
         },
         "mouth": {
+            "mask_file": "mouth_mask.png",
             "landmark_bbox": geometry["mouth"]["landmark_bbox"],
-            "mask_bbox": list(mouth_mask_bbox) if mouth_mask_bbox is not None else None,
+            **mouth_bbox_fields,
             "polygons": geometry["mouth"]["polygons"],
+            **mouth_quality,
+            "extension": extension_doc,
+        },
+        "mouth_open": {
+            "mask_file": "mouth_open_mask.png",
+            "source": "derived from mouth region with extension",
+            "source_landmark_bbox": geometry["mouth"]["landmark_bbox"],
+            **mouth_open_bbox_fields,
+            "polygons": [[[x, y] for x, y in poly] for poly in mouth_open_polygons],
+            **mouth_open_quality,
+            "extension": extension_doc,
         },
     }
 
@@ -359,49 +733,126 @@ def composite_on_white(rgba_image):
     return Image.alpha_composite(white, rgba_image).convert("RGB")
 
 
+def _draw_boxed_label(draw, text: str, x: float, y: float,
+                      color: Tuple[int, int, int], canvas_size: Tuple[int, int]) -> None:
+    bbox = draw.textbbox((0, 0), text)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    max_x = max(2, canvas_size[0] - text_w - 4)
+    max_y = max(2, canvas_size[1] - text_h - 4)
+    draw_x = min(max(2, int(x)), max_x)
+    draw_y = min(max(2, int(y)), max_y)
+    draw.rectangle(
+        (draw_x - 2, draw_y - 2, draw_x + text_w + 2, draw_y + text_h + 2),
+        fill=(0, 0, 0),
+    )
+    draw.text((draw_x, draw_y), text, fill=color)
+
+
 def build_preview(
     rgba_image,
-    eye_polygons: Sequence[Polygon],
-    mouth_polygons: Sequence[Polygon],
     landmarks: Sequence[Sequence[float]],
-    eye_mask_alpha,
-    mouth_mask_alpha,
+    regions: Sequence[RegionMaskSpec],
+    low_confidence_indices: Sequence[int] = (),
 ):
     from PIL import Image, ImageDraw, ImageFilter
 
     preview = composite_on_white(rgba_image).convert("RGB")
 
-    def add_mask_edges(alpha_image, color: Tuple[int, int, int]) -> None:
+    for _, _, alpha_image, color in regions:
         edges = alpha_image.filter(ImageFilter.FIND_EDGES).point(
             lambda value: 255 if value > 0 else 0
         )
         color_layer = Image.new("RGB", preview.size, color)
         preview.paste(color_layer, mask=edges)
 
-    add_mask_edges(eye_mask_alpha, (0, 200, 255))
-    add_mask_edges(mouth_mask_alpha, (255, 60, 60))
-
     draw = ImageDraw.Draw(preview)
-    for polygon in eye_polygons:
-        if len(polygon) >= 2:
-            draw.line(list(polygon) + [polygon[0]], fill=(0, 140, 255), width=2)
-    for polygon in mouth_polygons:
-        if len(polygon) >= 2:
-            draw.line(list(polygon) + [polygon[0]], fill=(220, 30, 30), width=2)
+    for _, polygons, _, color in regions:
+        for polygon in polygons:
+            if len(polygon) >= 2:
+                draw.line(list(polygon) + [polygon[0]], fill=color, width=2)
 
+    low_set = {int(index) for index in low_confidence_indices}
     for index, point in enumerate(landmarks):
         x, y = float(point[0]), float(point[1])
-        if index in EYE_LANDMARK_GROUPS["left_eye"] or index in EYE_LANDMARK_GROUPS["right_eye"]:
+        if index in low_set:
+            color = (255, 40, 40)
+            radius = 4
+        elif index in EYE_LANDMARK_GROUPS["left_eye"] or index in EYE_LANDMARK_GROUPS["right_eye"]:
             color = (0, 230, 80)
+            radius = 3
         elif index in MOUTH_LANDMARK_GROUP:
             color = (255, 200, 0)
+            radius = 3
         elif index == NOSE[0]:
             color = (255, 0, 255)
+            radius = 3
         else:
             color = (255, 255, 255)
-        draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=color, outline=(0, 0, 0))
+            radius = 3
+        draw.ellipse((x - radius, y - radius, x + radius, y + radius),
+                     fill=color, outline=(0, 0, 0))
         draw.text((x + 4, y - 4), str(index), fill=(0, 0, 0))
+
+    for label, polygons, _, color in regions:
+        bbox = polygons_bbox(polygons)
+        if bbox is None:
+            continue
+        if label == "mouth-open":
+            _draw_boxed_label(draw, label, bbox[0], bbox[3] + 4, color, preview.size)
+        else:
+            _draw_boxed_label(draw, label, bbox[0], bbox[1] - 16, color, preview.size)
+
+    legend_entries: List[Tuple[str, Tuple[int, int, int]]] = [
+        (label, color) for label, _, _, color in regions
+    ]
+    legend_entries.extend([
+        ("low-confidence landmark", (255, 40, 40)),
+        ("eye landmark", (0, 230, 80)),
+        ("mouth landmark", (255, 200, 0)),
+        ("nose landmark", (255, 0, 255)),
+        ("other landmark", (255, 255, 255)),
+    ])
+    row_height = 16
+    legend_x, legend_y = 8, 8
+    max_text_w = max(
+        draw.textbbox((0, 0), text)[2] - draw.textbbox((0, 0), text)[0]
+        for text, _ in legend_entries
+    )
+    legend_w = max_text_w + 32
+    legend_h = row_height * len(legend_entries) + 8
+    draw.rectangle(
+        (legend_x, legend_y, legend_x + legend_w, legend_y + legend_h),
+        fill=(0, 0, 0), outline=(255, 255, 255),
+    )
+    for row, (text, color) in enumerate(legend_entries):
+        row_y = legend_y + 4 + row * row_height
+        draw.rectangle(
+            (legend_x + 4, row_y + 3, legend_x + 14, row_y + 11),
+            fill=color, outline=(255, 255, 255),
+        )
+        draw.text((legend_x + 20, row_y), text, fill=(255, 255, 255))
     return preview
+
+
+def build_overlay(
+    rgba_image,
+    regions: Sequence[RegionMaskSpec],
+    opacity: float = OVERLAY_OPACITY,
+):
+    """Original image with each mask tinted semi-transparently."""
+    from PIL import Image
+
+    overlay = composite_on_white(rgba_image).convert("RGBA")
+    for _, _, alpha_image, color in regions:
+        if opacity < 1.0:
+            tint_alpha = alpha_image.point(lambda value: int(round(value * opacity)))
+        else:
+            tint_alpha = alpha_image
+        tint_layer = Image.new("RGBA", overlay.size, color + (0,))
+        tint_layer.putalpha(tint_alpha)
+        overlay = Image.alpha_composite(overlay, tint_layer)
+    return overlay.convert("RGB")
 
 
 def resolve_device(device: str) -> str:
@@ -473,9 +924,9 @@ def detect_face(rgba_image, device: str):
 def run(args: argparse.Namespace) -> int:
     input_path = Path(args.input)
     out_dir = Path(args.out_dir)
-    padding = int(args.padding)
-    if padding < 0:
-        raise ToolError("--padding must be >= 0.")
+    padding, eye_padding, mouth_padding = resolve_mask_paddings(
+        args.padding, args.eye_padding, args.mouth_padding
+    )
     if not input_path.is_file():
         raise ToolError(f"Input image not found: {input_path}")
 
@@ -486,27 +937,53 @@ def run(args: argparse.Namespace) -> int:
     device = resolve_device(args.device)
     confidence, landmarks, face_bbox = detect_face(rgba_image, device)
 
-    geometry = compute_geometry(landmarks, width, height)
-    eye_polygons = [
-        [(float(x), float(y)) for x, y in poly]
-        for poly in geometry["eyes"]["polygons"]
-    ]
-    mouth_polygons = [
-        [(float(x), float(y)) for x, y in poly]
-        for poly in geometry["mouth"]["polygons"]
-    ]
+    geometry = compute_geometry(
+        landmarks, width, height, include_brows=bool(args.include_brows)
+    )
+    mouth_extension = resolve_mouth_extension(
+        geometry["mouth"]["landmark_bbox"],
+        args.mouth_extend_down,
+        args.mouth_extend_side,
+    )
+    mouth_polygons = geometry["mouth"]["polygons"]
+    mouth_open_polygons = extend_mouth_polygons(
+        mouth_polygons,
+        mouth_extension["down_px"],
+        mouth_extension["side_px"],
+        width,
+        height,
+    )
+    if not mouth_open_polygons:
+        raise DetectionError("Mouth extension produced an empty mouth-open mask.")
 
-    eye_binary = make_region_binary(size, eye_polygons, padding)
-    mouth_binary = make_region_binary(size, mouth_polygons, padding)
-    eye_alpha = feather_alpha(eye_binary, FEATHER_RADIUS)
-    mouth_alpha = feather_alpha(mouth_binary, FEATHER_RADIUS)
-    eye_mask = make_mask_rgba(size, eye_polygons, padding, FEATHER_RADIUS)
-    mouth_mask = make_mask_rgba(size, mouth_polygons, padding, FEATHER_RADIUS)
+    eye_polygons = geometry["eyes"]["polygons"]
+    eye_left_polygons = geometry["eyes"]["eye_left"]["polygons"]
+    eye_right_polygons = geometry["eyes"]["eye_right"]["polygons"]
 
-    eye_mask_bbox = alpha_bbox(eye_binary)
-    mouth_mask_bbox = alpha_bbox(mouth_binary)
-    if eye_mask_bbox is None or mouth_mask_bbox is None:
+    eyes_mask, eyes_alpha = render_mask_region(size, eye_polygons, eye_padding)
+    eye_left_mask, eye_left_alpha = render_mask_region(
+        size, eye_left_polygons, eye_padding
+    )
+    eye_right_mask, eye_right_alpha = render_mask_region(
+        size, eye_right_polygons, eye_padding
+    )
+    mouth_mask, mouth_alpha = render_mask_region(size, mouth_polygons, mouth_padding)
+    mouth_open_mask, mouth_open_alpha = render_mask_region(
+        size, mouth_open_polygons, mouth_padding
+    )
+
+    mask_bboxes = {
+        "eyes": alpha_bbox(eyes_alpha),
+        "eye_left": alpha_bbox(eye_left_alpha),
+        "eye_right": alpha_bbox(eye_right_alpha),
+        "mouth": alpha_bbox(mouth_alpha),
+        "mouth_open": alpha_bbox(mouth_open_alpha),
+    }
+    if any(bbox is None for bbox in mask_bboxes.values()):
         raise DetectionError("Detected landmarks produced an empty eye or mouth mask.")
+
+    low_entries = collect_low_confidence(landmarks, args.min_landmark_score)
+    log_low_confidence_warnings(low_entries, args.min_landmark_score)
 
     versions = collect_versions()
     document = build_parts_document(
@@ -520,27 +997,44 @@ def run(args: argparse.Namespace) -> int:
         device=device,
         versions=versions,
         geometry=geometry,
-        eye_mask_bbox=eye_mask_bbox,
-        mouth_mask_bbox=mouth_mask_bbox,
+        mask_bboxes=mask_bboxes,
+        include_brows=bool(args.include_brows),
+        eye_padding=eye_padding,
+        mouth_padding=mouth_padding,
+        min_landmark_score=float(args.min_landmark_score),
+        mouth_extension=mouth_extension,
+        mouth_open_polygons=mouth_open_polygons,
+        low_confidence=low_entries,
     )
+
+    region_specs: List[RegionMaskSpec] = [
+        ("left eye", eye_left_polygons, eye_left_alpha, (0, 180, 255)),
+        ("right eye", eye_right_polygons, eye_right_alpha, (0, 220, 90)),
+        ("mouth", mouth_polygons, mouth_alpha, (255, 150, 0)),
+        ("mouth-open", mouth_open_polygons, mouth_open_alpha, (255, 40, 180)),
+    ]
     preview = build_preview(
         rgba_image,
-        eye_polygons,
-        mouth_polygons,
         landmarks,
-        eye_alpha,
-        mouth_alpha,
+        region_specs,
+        low_confidence_indices=[entry["index"] for entry in low_entries],
     )
+    overlay = build_overlay(rgba_image, region_specs)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    eye_mask.save(out_dir / "eyes_mask.png")
+    eye_left_mask.save(out_dir / "eye_left_mask.png")
+    eye_right_mask.save(out_dir / "eye_right_mask.png")
+    eyes_mask.save(out_dir / "eyes_mask.png")
     mouth_mask.save(out_dir / "mouth_mask.png")
+    mouth_open_mask.save(out_dir / "mouth_open_mask.png")
     preview.save(out_dir / "preview.png")
+    overlay.save(out_dir / "overlay.png")
     write_parts_json(out_dir / "parts.json", document)
 
+    low_note = f" low_confidence={len(low_entries)}" if low_entries else ""
     print(
         f"[{TOOL_NAME}] detected face confidence={confidence:.4f} "
-        f"canvas={width}x{height} -> {out_dir}"
+        f"canvas={width}x{height}{low_note} -> {out_dir}"
     )
     return 0
 
@@ -559,6 +1053,51 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=int,
         default=DEFAULT_PADDING,
         help=f"Mask dilation in pixels (default: {DEFAULT_PADDING})",
+    )
+    parser.add_argument(
+        "--eye-padding",
+        type=int,
+        default=None,
+        help="Eye mask dilation in pixels (default: same as --padding)",
+    )
+    parser.add_argument(
+        "--mouth-padding",
+        type=int,
+        default=None,
+        help="Mouth and mouth-open mask dilation in pixels (default: same as --padding)",
+    )
+    parser.add_argument(
+        "--include-brows",
+        action="store_true",
+        help="Include eyebrow landmarks in each eye mask (default: off)",
+    )
+    parser.add_argument(
+        "--mouth-extend-down",
+        type=float,
+        default=None,
+        help=(
+            "Mouth-open downward extension in pixels (default: "
+            f"max({MIN_MOUTH_EXTEND_DOWN_PX:g}, "
+            f"{DEFAULT_MOUTH_EXTEND_DOWN_RATIO:g} x mouth width))"
+        ),
+    )
+    parser.add_argument(
+        "--mouth-extend-side",
+        type=float,
+        default=None,
+        help=(
+            "Mouth-open sideways extension in pixels per side (default: "
+            f"{DEFAULT_MOUTH_EXTEND_SIDE_RATIO:g} x mouth width)"
+        ),
+    )
+    parser.add_argument(
+        "--min-landmark-score",
+        type=float,
+        default=DEFAULT_MIN_LANDMARK_SCORE,
+        help=(
+            "Warn for eye/mouth landmarks below this confidence "
+            f"(default: {DEFAULT_MIN_LANDMARK_SCORE:g})"
+        ),
     )
     parser.add_argument(
         "--device",
