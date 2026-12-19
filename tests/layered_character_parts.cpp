@@ -866,6 +866,11 @@ static StageModel applyOldStageModel(const StageModel& previous, const StoryNode
     StageModel next;
     next.slots = node.slotTextures;
     next.parts.clear();
+    // Main story now declares explicit per-node parts; legacy clears the stage
+    // each dialogue node, so project those explicit parts alongside the bases.
+    for (const auto& [slot, part] : node.slotParts) {
+        if (next.slots.count(slot) && !part.empty()) next.parts[slot] = part;
+    }
     next.active = (node.activeSlotSpecified && node.activeSlot.has_value())
         ? node.activeSlot : std::optional<CharSlot>(CharSlot::Center);
     return next;
