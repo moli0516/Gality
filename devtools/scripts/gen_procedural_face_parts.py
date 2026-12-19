@@ -32,14 +32,16 @@ from typing import Any, Dict, Iterable, List, Sequence, Tuple
 TOOL_NAME = "gen_procedural_face_parts"
 SUPERSAMPLE = 4
 FILL_DILATE_PX = 2
-FILL_FEATHER_RADIUS = 1.2
+FILL_FEATHER_RADIUS = 2.0
 DARK_LUMA_THRESHOLD = 80.0
 LASH_LINE_WIDTH = 2.6
 LASH_FLICK_WIDTH = 1.8
 LIP_LINE_WIDTH = 1.6
 DEFAULT_MOUTH_OPEN_RATIO = 0.5
+DEFAULT_BLINK_METHOD = "curve2"
 DEFAULT_SQUASH_RATIO = 0.18
 CURVE2_DROP_RATIO = 0.35
+CURVE2_THICKNESS_SCALE = 0.6
 DARK_RELATIVE_TO_SKIN = 0.68
 FILL_REGION_SAFETY_DILATE_PX = 1
 LASH_THICKNESS_FALLBACK_PX = 4.0
@@ -188,25 +190,38 @@ def curve_y_at_x(curve: Sequence[Point], x: float) -> float:
 def curve2_line_geometry(
     points: Sequence[Point],
     is_image_left: bool,
-    drop_ratio: float = CURVE2_DROP_RATIO,
-) -> Tuple[List[Point], List[Point], float]:
-    """Lowered closed-eye curve and outer-corner lash flick for curve2."""
-    if drop_ratio < 0:
-        raise ValueError("drop_ratio must be >= 0")
-    curve = upper_lid_curve(points)
+    drop_px: float,
+    curvature_px: float,
+    shared_eye_height: float | None = None,
+) -> Tuple[List[Point], List[Point]]:
+    """Lowered shared-curvature closed-eye curve and outer-corner lash flick."""
+    if drop_px < 0:
+        raise ValueError("drop_px must be >= 0")
+    upper = upper_lid_curve(points)
+    left, right = upper[0], upper[-1]
+    left_lowered = (left[0], left[1] + float(drop_px))
+    right_lowered = (right[0], right[1] + float(drop_px))
+    chord_mid_y = (left_lowered[1] + right_lowered[1]) / 2.0
+    control_y = chord_mid_y + 2.0 * float(curvature_px)
+    mid_x = (left_lowered[0] + right_lowered[0]) / 2.0
+    curve = quadratic_bezier(
+        left_lowered, (mid_x, control_y), right_lowered, steps=64
+    )
     xs = [float(p[0]) for p in points]
     ys = [float(p[1]) for p in points]
-    eye_height = max(1.0, max(ys) - min(ys))
     eye_width = max(1.0, max(xs) - min(xs))
-    drop_px = eye_height * float(drop_ratio)
-    lowered = [(x, y + drop_px) for x, y in curve]
-    outer = lowered[0] if is_image_left else lowered[-1]
+    height = (
+        max(1.0, float(shared_eye_height))
+        if shared_eye_height is not None
+        else max(1.0, max(ys) - min(ys))
+    )
+    outer = curve[0] if is_image_left else curve[-1]
     direction = -1.0 if is_image_left else 1.0
     flick_end = (
         outer[0] + direction * 0.12 * eye_width,
-        outer[1] - 0.10 * eye_height,
+        outer[1] - 0.10 * height,
     )
-    return lowered, [outer, flick_end], drop_px
+    return curve, [outer, flick_end]
 
 
 def mouth_geometry(
@@ -576,6 +591,18 @@ def measure_lash_band_thickness(
     return float(np.median(samples))
 
 
+def eye_height_px(points: Sequence[Point]) -> float:
+    ys = [float(p[1]) for p in points]
+    return max(1.0, max(ys) - min(ys))
+
+
+def upper_lid_curvature_px(points: Sequence[Point]) -> float:
+    curve = upper_lid_curve(points)
+    midpoint = curve[len(curve) // 2]
+    chord_mid_y = (curve[0][1] + curve[-1][1]) / 2.0
+    return float(midpoint[1] - chord_mid_y)
+
+
 def curve2_parameters(
     base_image,
     left_eye_points: Sequence[Point],
@@ -583,9 +610,14 @@ def curve2_parameters(
     left_mask_alpha,
     right_mask_alpha,
     drop_ratio: float = CURVE2_DROP_RATIO,
+    thickness_scale: float = CURVE2_THICKNESS_SCALE,
 ) -> Dict[str, Any]:
     import numpy as np
 
+    if drop_ratio < 0:
+        raise ValueError("drop_ratio must be >= 0")
+    if thickness_scale < 0:
+        raise ValueError("--curve2-thickness-scale must be >= 0")
     left_fill = compute_eye_fill_region(base_image, left_eye_points, left_mask_alpha)
     right_fill = compute_eye_fill_region(base_image, right_eye_points, right_mask_alpha)
     left_thickness = measure_lash_band_thickness(
@@ -594,23 +626,63 @@ def curve2_parameters(
     right_thickness = measure_lash_band_thickness(
         base_image, right_eye_points, right_mask_alpha, right_fill
     )
-    shared_thickness = max(
-        1.5, float(np.median([left_thickness, right_thickness]))
+    measured_thickness = float(np.median([left_thickness, right_thickness]))
+    thickness_px = max(1.5, measured_thickness * float(thickness_scale))
+
+    left_height = eye_height_px(left_eye_points)
+    right_height = eye_height_px(right_eye_points)
+    shared_height = (left_height + right_height) / 2.0
+    drop_px = shared_height * float(drop_ratio)
+
+    left_curvature = upper_lid_curvature_px(left_eye_points)
+    right_curvature = upper_lid_curvature_px(right_eye_points)
+    shared_curvature = (left_curvature + right_curvature) / 2.0
+
+    left_curve, left_flick = curve2_line_geometry(
+        left_eye_points, True, drop_px, shared_curvature, shared_height
+    )
+    right_curve, right_flick = curve2_line_geometry(
+        right_eye_points, False, drop_px, shared_curvature, shared_height
     )
     return {
         "drop_ratio": float(drop_ratio),
-        "thickness_px": shared_thickness,
+        "thickness_scale": float(thickness_scale),
+        "measured_thickness_px": measured_thickness,
+        "thickness_px": thickness_px,
         "eye_thickness_px": {
             "eye_left": left_thickness,
             "eye_right": right_thickness,
         },
+        "baseline_eye_height_px": shared_height,
+        "eye_height_px": {
+            "eye_left": left_height,
+            "eye_right": right_height,
+        },
+        "drop_px": drop_px,
+        "arc_curvature_px": shared_curvature,
+        "eye_curvature_px": {
+            "eye_left": left_curvature,
+            "eye_right": right_curvature,
+        },
         "per_eye_thickness_px": {
-            "eye_left": shared_thickness,
-            "eye_right": shared_thickness,
+            "eye_left": thickness_px,
+            "eye_right": thickness_px,
         },
         "per_eye_drop_ratio": {
             "eye_left": float(drop_ratio),
             "eye_right": float(drop_ratio),
+        },
+        "per_eye_drop_px": {
+            "eye_left": drop_px,
+            "eye_right": drop_px,
+        },
+        "per_eye_arc_curvature_px": {
+            "eye_left": shared_curvature,
+            "eye_right": shared_curvature,
+        },
+        "lines": {
+            "eye_left": {"curve": left_curve, "flick": left_flick},
+            "eye_right": {"curve": right_curve, "flick": right_flick},
         },
         "fill_regions": {
             "eye_left": left_fill,
@@ -746,11 +818,10 @@ def _draw_eye_lines_layer(
 def render_single_eye_part_curve2(
     base_image,
     eye_points: Sequence[Point],
-    is_image_left: bool,
     mask_alpha,
     fill_region,
     line_thickness_px: float,
-    drop_ratio: float = CURVE2_DROP_RATIO,
+    line_geometry: Dict[str, Any],
     supersample: int = SUPERSAMPLE,
 ):
     from PIL import Image, ImageChops
@@ -759,13 +830,12 @@ def render_single_eye_part_curve2(
     fill_layer = _build_skin_fill_layer(
         base_image, fill_region, mask_alpha, skin_color
     )
-    curve, flick, _ = curve2_line_geometry(eye_points, is_image_left, drop_ratio)
     lash_color = sample_lash_color(base_image, eye_points)
     flick_width = max(1.5, float(line_thickness_px) * 0.55)
     line_layer = _draw_eye_lines_layer(
         base_image,
         mask_alpha,
-        [curve, flick],
+        [line_geometry["curve"], line_geometry["flick"]],
         lash_color,
         float(line_thickness_px),
         flick_width,
@@ -951,8 +1021,9 @@ def render_blink_part(
     right_eye_points: Sequence[Point],
     left_mask_alpha,
     right_mask_alpha,
-    blink_method: str = "curve",
+    blink_method: str = DEFAULT_BLINK_METHOD,
     squash_ratio: float = DEFAULT_SQUASH_RATIO,
+    thickness_scale: float = CURVE2_THICKNESS_SCALE,
     supersample: int = SUPERSAMPLE,
 ):
     from PIL import Image
@@ -972,25 +1043,24 @@ def render_blink_part(
             right_eye_points,
             left_mask_alpha,
             right_mask_alpha,
+            thickness_scale=thickness_scale,
         )
         left_part = render_single_eye_part_curve2(
             base_image,
             left_eye_points,
-            True,
             left_mask_alpha,
             params["fill_regions"]["eye_left"],
             params["thickness_px"],
-            params["drop_ratio"],
+            params["lines"]["eye_left"],
             supersample,
         )
         right_part = render_single_eye_part_curve2(
             base_image,
             right_eye_points,
-            False,
             right_mask_alpha,
             params["fill_regions"]["eye_right"],
             params["thickness_px"],
-            params["drop_ratio"],
+            params["lines"]["eye_right"],
             supersample,
         )
     elif blink_method == "squash":
@@ -1258,10 +1328,14 @@ def run(args: argparse.Namespace) -> int:
         raise ToolError("--mouth-open-ratio must be > 0")
     if not (0.0 < float(args.squash_ratio) <= 1.0):
         raise ToolError("--squash-ratio must be > 0 and <= 1")
+    if float(args.curve2_thickness_scale) < 0:
+        raise ToolError("--curve2-thickness-scale must be >= 0")
 
+    blink_only = bool(getattr(args, "blink_only", False))
     context = load_parts_context(parts_json_path)
     blink_path, mouth_path = target_output_paths(out_dir, base_path)
-    check_overwrite_allowed((blink_path, mouth_path), bool(args.force))
+    paths_to_check = (blink_path,) if blink_only else (blink_path, mouth_path)
+    check_overwrite_allowed(paths_to_check, bool(args.force))
 
     base_image = load_rgba(base_path)
     landmarks = context["landmarks"]
@@ -1271,9 +1345,12 @@ def run(args: argparse.Namespace) -> int:
     right_mask_alpha = load_mask_alpha(
         context["mask_paths"]["eye_right"], base_image.size
     )
-    mouth_mask_alpha = load_mask_alpha(
-        context["mask_paths"]["mouth_open"], base_image.size
-    )
+    need_mouth = (not blink_only) or bool(args.preview_dir)
+    mouth_mask_alpha = None
+    if need_mouth:
+        mouth_mask_alpha = load_mask_alpha(
+            context["mask_paths"]["mouth_open"], base_image.size
+        )
 
     blink_part = render_blink_part(
         base_image,
@@ -1283,18 +1360,22 @@ def run(args: argparse.Namespace) -> int:
         right_mask_alpha,
         blink_method=args.blink_method,
         squash_ratio=float(args.squash_ratio),
+        thickness_scale=float(args.curve2_thickness_scale),
     )
-    mouth_part = render_mouth_open_part(
-        base_image,
-        landmarks[24:28],
-        context["mouth_width_px"],
-        mouth_mask_alpha,
-        mouth_open_ratio=float(args.mouth_open_ratio),
-    )
+    mouth_part = None
+    if need_mouth:
+        mouth_part = render_mouth_open_part(
+            base_image,
+            landmarks[24:28],
+            context["mouth_width_px"],
+            mouth_mask_alpha,
+            mouth_open_ratio=float(args.mouth_open_ratio),
+        )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     blink_part.save(blink_path)
-    mouth_part.save(mouth_path)
+    if not blink_only:
+        mouth_part.save(mouth_path)
 
     if args.preview_dir:
         write_preview_outputs(
@@ -1305,8 +1386,11 @@ def run(args: argparse.Namespace) -> int:
             Path(args.preview_dir),
         )
 
+    written = f"{blink_path}"
+    if not blink_only:
+        written += f" and {mouth_path}"
     print(
-        f"[{TOOL_NAME}] wrote {blink_path} and {mouth_path} "
+        f"[{TOOL_NAME}] wrote {written} "
         f"({base_image.size[0]}x{base_image.size[1]})"
     )
     return 0
@@ -1331,10 +1415,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--blink-method",
         choices=("curve", "curve2", "squash"),
-        default="curve",
+        default=DEFAULT_BLINK_METHOD,
         help=(
-            "Blink rendering method: curve is the previous default; curve2 "
-            "and squash are candidates under comparison (default: curve)"
+            "Blink rendering method: curve2 is the default; curve is the "
+            "previous method; squash is experimental (default: curve2)"
+        ),
+    )
+    parser.add_argument(
+        "--curve2-thickness-scale",
+        type=float,
+        default=CURVE2_THICKNESS_SCALE,
+        help=(
+            "Scale applied to the measured curve2 lash-band thickness "
+            f"(default: {CURVE2_THICKNESS_SCALE})"
         ),
     )
     parser.add_argument(
@@ -1345,6 +1438,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "Vertical squash ratio toward the upper-lash line for squash "
             f"blink method (default: {DEFAULT_SQUASH_RATIO})"
         ),
+    )
+    parser.add_argument(
+        "--blink-only",
+        action="store_true",
+        help="Write only the blink output and leave mouth-open files untouched",
     )
     parser.add_argument(
         "--mouth-open-ratio",
