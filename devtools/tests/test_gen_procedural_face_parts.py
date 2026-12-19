@@ -301,7 +301,14 @@ class ProceduralFacePartTests(unittest.TestCase):
             params = gpf.curve2_parameters(
                 base, left_points, right_points, left_alpha, right_alpha
             )
+            self.assertEqual(gpf.CURVE2_THICKNESS_SCALE, 0.6)
+            self.assertEqual(params["thickness_scale"], 0.6)
             self.assertGreater(params["thickness_px"], 0)
+            self.assertAlmostEqual(
+                params["thickness_px"],
+                max(1.5, params["measured_thickness_px"] * 0.6),
+                places=6,
+            )
             self.assertEqual(
                 params["per_eye_thickness_px"]["eye_left"],
                 params["per_eye_thickness_px"]["eye_right"],
@@ -312,15 +319,94 @@ class ProceduralFacePartTests(unittest.TestCase):
             )
             self.assertEqual(params["per_eye_drop_ratio"]["eye_left"], gpf.CURVE2_DROP_RATIO)
             self.assertEqual(params["per_eye_drop_ratio"]["eye_right"], gpf.CURVE2_DROP_RATIO)
-            for points, is_left in ((left_points, True), (right_points, False)):
+            self.assertEqual(params["per_eye_drop_px"]["eye_left"], params["drop_px"])
+            self.assertEqual(params["per_eye_drop_px"]["eye_right"], params["drop_px"])
+            self.assertEqual(
+                params["per_eye_arc_curvature_px"]["eye_left"],
+                params["per_eye_arc_curvature_px"]["eye_right"],
+            )
+            self.assertAlmostEqual(
+                params["drop_px"],
+                params["baseline_eye_height_px"] * gpf.CURVE2_DROP_RATIO,
+                places=6,
+            )
+
+            scaled = gpf.curve2_parameters(
+                base,
+                left_points,
+                right_points,
+                left_alpha,
+                right_alpha,
+                thickness_scale=0.5,
+            )
+            self.assertEqual(scaled["thickness_scale"], 0.5)
+            self.assertAlmostEqual(
+                scaled["thickness_px"],
+                max(1.5, scaled["measured_thickness_px"] * 0.5),
+                places=6,
+            )
+
+            for points, side in ((left_points, "eye_left"), (right_points, "eye_right")):
                 upper = gpf.upper_lid_curve(points)
-                lowered, flick, drop_px = gpf.curve2_line_geometry(
-                    points, is_left, params["drop_ratio"]
+                curve = params["lines"][side]["curve"]
+                flick = params["lines"][side]["flick"]
+                self.assertAlmostEqual(
+                    curve[0][1] - upper[0][1], params["drop_px"], places=6
                 )
-                yy = [p[1] for p in points]
-                self.assertAlmostEqual(drop_px, (max(yy) - min(yy)) * 0.35, places=6)
-                self.assertAlmostEqual(lowered[0][1] - upper[0][1], drop_px, places=6)
+                self.assertAlmostEqual(
+                    curve[-1][1] - upper[-1][1], params["drop_px"], places=6
+                )
+                chord_mid_y = (curve[0][1] + curve[-1][1]) / 2.0
+                midpoint = curve[len(curve) // 2]
+                self.assertAlmostEqual(
+                    midpoint[1] - chord_mid_y, params["arc_curvature_px"], places=4
+                )
                 self.assertGreaterEqual(len(flick), 2)
+
+    def test_default_blink_method_is_curve2_and_feather_radius(self):
+        self.assertEqual(gpf.DEFAULT_BLINK_METHOD, "curve2")
+        self.assertEqual(gpf.FILL_FEATHER_RADIUS, 2.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path, parts_json = make_workspace(Path(tmp))
+            base = Image.open(base_path).convert("RGBA")
+            landmarks = synthetic_landmarks()
+            left_points = landmarks[11:17]
+            right_points = landmarks[17:23]
+            left_alpha = Image.open(
+                parts_json.parent / "eye_left_mask.png"
+            ).convert("RGBA").getchannel("A")
+            right_alpha = Image.open(
+                parts_json.parent / "eye_right_mask.png"
+            ).convert("RGBA").getchannel("A")
+            default_part = gpf.render_blink_part(
+                base, left_points, right_points, left_alpha, right_alpha
+            )
+            curve2_part = gpf.render_blink_part(
+                base,
+                left_points,
+                right_points,
+                left_alpha,
+                right_alpha,
+                blink_method="curve2",
+            )
+            self.assertEqual(
+                np.asarray(default_part).tobytes(),
+                np.asarray(curve2_part).tobytes(),
+            )
+
+        fill = np.zeros((40, 40), dtype=bool)
+        fill[10:30, 10:30] = True
+        mask = Image.new("L", (40, 40), 255)
+        layer = gpf._build_skin_fill_layer(
+            Image.new("RGBA", (40, 40), (255, 255, 255, 255)),
+            fill,
+            mask,
+            (235, 190, 170),
+        )
+        alpha = np.asarray(layer.getchannel("A"))
+        self.assertEqual(int(alpha[20, 20]), 255)
+        self.assertEqual(int(alpha[2, 2]), 0)
+        self.assertTrue(any(0 < value < 255 for value in set(alpha.tobytes())))
 
     def test_squash_drops_iris_colored_pixels(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -363,13 +449,18 @@ class ProceduralFacePartTests(unittest.TestCase):
         args = gpf.parse_args([
             "base.png", "--parts-json", "parts.json", "--out-dir", "out",
             "--blink-method", "squash", "--squash-ratio", "0.2",
+            "--curve2-thickness-scale", "0.45", "--blink-only",
         ])
         self.assertEqual(args.blink_method, "squash")
         self.assertEqual(args.squash_ratio, 0.2)
+        self.assertEqual(args.curve2_thickness_scale, 0.45)
+        self.assertTrue(args.blink_only)
         defaults = gpf.parse_args([
             "base.png", "--parts-json", "parts.json", "--out-dir", "out",
         ])
-        self.assertEqual(defaults.blink_method, "curve")
+        self.assertEqual(defaults.blink_method, "curve2")
+        self.assertEqual(defaults.curve2_thickness_scale, 0.6)
+        self.assertFalse(defaults.blink_only)
         self.assertEqual(defaults.squash_ratio, gpf.DEFAULT_SQUASH_RATIO)
 
 
