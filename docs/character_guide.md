@@ -14,7 +14,8 @@ This guide covers:
 7. [Scaling Configuration](#7-scaling-configuration)
 8. [Expression Management](#8-expression-management)
 9. [Advanced Patterns](#9-advanced-patterns)
-10. [Troubleshooting](#10-troubleshooting)
+10. [Layered Character Parts](#10-layered-character-parts)
+11. [Troubleshooting](#11-troubleshooting)
 
 ---
 
@@ -26,17 +27,17 @@ Gality's character system supports:
 - **Automatic dimming** — non-speaking characters are dimmed
 - **Voice panning** — voice audio is panned to match character position
 - **Expression switching** — change sprites between nodes
+- **Layered parts** — blink, mouth and expression overlay layers
 - **Data-driven scaling** — adjust via `ui_theme.json`
 - **Persistent slots** — characters stay until changed
 
 **What Gality does NOT support**:
 
-- ❌ Layered parts (blink, mouth, expression overlays)
 - ❌ Skeletal animation
 - ❌ 3D characters
 - ❌ Custom slot positions (v0.3.0)
 
-**Future**: Layered parts and custom positions are on the roadmap.
+**Future**: Custom slot positions are on the roadmap.
 
 ---
 
@@ -251,6 +252,11 @@ char_center: assets/characters/senior_smile.png
 ```
 
 At `node_02`, the character is still visible even though not specified.
+
+**Legacy opt-out**: Scripts authored for the old clear-on-omit behavior can add
+`@char_persistence legacy` at the top of the `.gality` file. See
+[Layered Character Parts](#10-layered-character-parts) and the
+[Script Language](script_language.md#char_persistence) reference.
 
 ### Combining with Other Directives
 
@@ -930,7 +936,102 @@ v0.3.0).
 
 ---
 
-## 10. Troubleshooting
+## 10. Layered Character Parts
+
+Characters can combine a base sprite with transparent PNG layers for blinking,
+mouth movement and expression overlays.
+
+### Directives
+
+| Directive | Slot | Purpose |
+|---|---|---|
+| `blink` | Center (shorthand) | Closed-eye frame |
+| `blink_left` / `blink_center` / `blink_right` | Explicit slot | Closed-eye frame |
+| `mouth` | Center (shorthand) | Open-mouth frame |
+| `mouth_left` / `mouth_center` / `mouth_right` | Explicit slot | Open-mouth frame |
+| `overlay` | Center (shorthand) | Expression overlay |
+| `overlay_left` / `overlay_center` / `overlay_right` | Explicit slot | Expression overlay |
+
+```gality
+[node_01]
+char: assets/characters/senior_normal.png
+blink: assets/characters/senior_blink.png
+mouth: assets/characters/senior_mouth_open.png
+overlay: assets/characters/senior_blush.png
+學姐: 你好。
+-> node_02
+```
+
+### Sprite Requirements
+
+- Each part is a **transparent PNG with the same dimensions as the base sprite**.
+- Parts share the base sprite's scale, position, bottom alignment and dimming
+  color (active vs inactive).
+- Draw order is **base → expression overlay → mouth → blink** (closed eyes on top).
+- If a part file is missing or fails to load, Gality logs once and falls back to
+  the base sprite.
+
+### Persistence and Clearing
+
+Parts persist between nodes just like `char_*` directives:
+
+- Changing or removing a slot's base character clears that slot's parts unless
+  the parts are re-specified in the same node.
+- An empty value removes only that part:
+
+```gality
+[node_02]
+blink_center:
+旁白: 角色停止眨眼，其他圖層保留。
+-> node_03
+```
+
+**Legacy mode**: Add `@char_persistence legacy` at the top of the script to
+restore the old clear-on-omit stage semantics. In legacy mode every dialogue
+node starts with an empty stage: only `char_*` directives listed on that node
+remain, layered parts are cleared with their slot, and parts may be specified
+on the same node as `char_*`. The default is `persist`.
+
+### Controllers
+
+- **Blink** — each slot blinks independently at a random interval between
+  `blink.minInterval` and `blink.maxInterval`, staying closed for
+  `blink.duration`. Blinking pauses during scene transitions.
+- **Mouth** — the active character's mouth opens while the typewriter is
+  outputting text or that line's voice clip is playing, toggling at
+  `mouth.interval`. Non-active slots stay closed, and the mouth closes
+  immediately when text completes or the node changes.
+- Skip mode, auto mode, forced read (`no_skip` / `wait`) and inline text effects
+  are unaffected.
+
+Configure the feature in `assets/config/ui_theme.json`:
+
+```json
+"characterParts": {
+  "enabled": true,
+  "blink": {
+    "minInterval": 3.0,
+    "maxInterval": 7.0,
+    "duration": 0.12
+  },
+  "mouth": {
+    "enabled": true,
+    "interval": 0.15
+  }
+}
+```
+
+All fields are optional. When no layered part directives are used, behavior is
+identical to previous versions. Set `enabled` to `false` to disable layered
+parts entirely, or `mouth.enabled` to `false` to disable mouth motion only.
+
+For a quick test fixture, run
+`python3 devtools/scripts/gen_placeholder_character_parts.py` and compile
+`assets/scripts/layered_parts_demo.gality`.
+
+---
+
+## 11. Troubleshooting
 
 ### "Character sprite doesn't appear"
 
@@ -998,6 +1099,25 @@ v0.3.0).
 **Cause**: Another `char_*` directive overwrote it, or an empty value removed it.
 
 **Fix**: Check all nodes between the character's introduction and disappearance.
+
+### "Layered parts don't appear"
+
+**Possible causes**:
+
+1. **No base character for that slot**: parts clear when the base changes or is removed.
+2. **Missing part file**: the compiler rejects missing part files; at runtime the
+   base sprite is drawn and the failure is logged once.
+3. **Wrong canvas size**: parts should be transparent PNGs matching the base size.
+4. **Disabled in theme**: check `characterParts.enabled` in `ui_theme.json`.
+
+### "Mouth doesn't move"
+
+**Possible causes**:
+
+1. `characterParts.mouth.enabled` is `false`.
+2. The active character's slot has no `mouth_*` directive.
+3. `active_char` is not set to the speaking slot.
+4. The line has no visible typewriter text and no playing `cv:` clip.
 
 ### "Sprite flickers or stutters"
 

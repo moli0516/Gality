@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Changed — Character Slot Persistence
+
+- **`char_*` directives now persist across nodes** — unspecified slots stay on
+  screen as documented; previously any dialogue node without a `char_*`
+  directive cleared the entire character stage. Changing/removing a base still
+  clears that slot's layered parts, and empty values clear individual slots.
+- **New-run stage reset** — the character stage (bases and layered parts) is
+  reset at the start of a new run: `node_01` after the `end_choice` loop, a new
+  game from the title, and returning to the title.
+- **Legacy opt-out** — add `@char_persistence legacy` before the first node in a
+  `.gality` script to restore the old clear-on-omit behavior. The default is
+  `persist`. `assets/scripts/main_story_multi.gality` opts into `legacy` to
+  preserve its authored behavior.
+- **Save compatibility** — snapshots record the char persistence mode; old
+  saves without the field still load and default to `persist`. Script mode is
+  derived from the loaded script.
+
+### Added — Layered Character Parts
+
+- **DSL directives** — per-slot `blink`, `mouth`, `overlay` (center shorthand)
+  plus `blink_left`/`blink_center`/`blink_right`, `mouth_*` and `overlay_*`;
+  empty values remove a part, parts persist between nodes, and changing/removing
+  a base character clears that slot's parts unless re-specified in the same node
+- **Rendering** — transparent part PNGs share the base sprite scale, position,
+  bottom alignment and active/inactive dimming with draw order base → overlay →
+  mouth → blink; missing part files log once and fall back to the base sprite
+- **Blink controller** — per-slot randomized intervals and closed-frame duration,
+  seeded deterministic mode for tests, paused during transitions
+- **Mouth controller** — typewriter/voice driven open-close toggling for the
+  active slot only, closing immediately when text completes or the node changes
+- **Theme config** — optional `characterParts` block in `ui_theme.json` with
+  `enabled`, `blink.minInterval`/`maxInterval`/`duration` and
+  `mouth.enabled`/`interval`; existing configs load unchanged
+- **Save / load / rollback** — `SaveSnapshot` and `SaveManager` persist part
+  paths and char persistence mode; old saves without these fields still load;
+  rollback restores part layers
+- **Tooling** — compiler rejects missing part files, `validate_script.py`
+  checks part resources, `devtools/scripts/gen_placeholder_character_parts.py`
+  generates tiny placeholder PNGs, and `assets/scripts/layered_parts_demo.gality`
+  provides a minimal demo script
+- **Tests** — `tests/layered_character_parts.cpp` covers DSL/compiler parsing,
+  ScriptLoader mapping, persist and legacy persistence/clearing, restart reset,
+  save/load/rollback in both modes, deterministic blink/mouth timing, renderer
+  draw order and missing-file fallback, theme defaults/round-trip, and a
+  main-story regression proving legacy mode matches the old stage model
+- **Docs** — Character Guide, Script Language, UI Theme and Roadmap updated
+
 ### Added — macOS App Bundle
 
 - **`dist/Gality.app`** — `./build_game.sh` now produces a self-contained macOS app bundle
@@ -87,9 +134,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   placeholder generator (`devtools/scripts/gen_placeholder_ui.py`) and
   validator (`devtools/scripts/validate_ui_sprites.py`, `--strict` supported)
 
-### Plannedg
+### Planned
 
-- **Character layered parts** — blink, mouth, expression controllers
 - **AI toolchain integration** — translation (DeepL), TTS (Azure), image (SD), dialogue (GPT-4)
 - **WebAssembly build** — pending SFML Emscripten support
 - **Cross-platform CI/CD pipeline** — GitHub Actions for Windows / macOS / Linux

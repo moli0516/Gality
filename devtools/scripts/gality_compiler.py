@@ -7,9 +7,11 @@ class GalityCompiler:
     def __init__(self):
         self.nodes = []
         self.start_node = "node_01"
+        self.char_persistence = "persist"
 
     def compile(self, source_code: str) -> dict:
         self.nodes = []
+        self.char_persistence = "persist"
         lines = source_code.splitlines()
 
         current_node = None
@@ -43,6 +45,16 @@ class GalityCompiler:
                 parts = line.split()
                 if len(parts) >= 2:
                     self.start_node = parts[1].strip()
+                continue
+
+            if line.startswith("@char_persistence"):
+                parts = line.split()
+                mode = parts[1].strip().lower() if len(parts) >= 2 else "persist"
+                if mode in ("legacy", "persist"):
+                    self.char_persistence = mode
+                else:
+                    print(f"[GalityCompiler] Warning: Unknown char_persistence mode '{mode}', using 'persist'")
+                    self.char_persistence = "persist"
                 continue
 
             # 2. 解析節點標籤 [node_id] (排除選項標籤如 ? [選項])
@@ -123,7 +135,7 @@ class GalityCompiler:
             # 7. 解析單行屬性 key: value
             # 嚴格匹配白名單屬性，避免把角色名冒號誤判為屬性
             attr_match = re.match(
-                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|cg|notify|no_skip|wait)\s*[:=]\s*(.*)$',
+                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|blink|mouth|overlay|blink_left|blink_center|blink_right|mouth_left|mouth_center|mouth_right|overlay_left|overlay_center|overlay_right|cg|notify|no_skip|wait)\s*[:=]\s*(.*)$',
                 line
             )
             if attr_match:
@@ -156,7 +168,16 @@ class GalityCompiler:
                         current_node["shake"] = 0.0
                 elif key in ("char", "character"):
                     current_node["char_center"] = val
-                elif key in ("char_left", "char_center", "char_right", "active_char"):
+                elif key == "blink":
+                    current_node["blink_center"] = val
+                elif key == "mouth":
+                    current_node["mouth_center"] = val
+                elif key == "overlay":
+                    current_node["overlay_center"] = val
+                elif key in ("char_left", "char_center", "char_right", "active_char",
+                             "blink_left", "blink_center", "blink_right",
+                             "mouth_left", "mouth_center", "mouth_right",
+                             "overlay_left", "overlay_center", "overlay_right"):
                     current_node[key] = val
                 # ⚠️ 新增
                 elif key == "no_skip":
@@ -186,8 +207,31 @@ class GalityCompiler:
 
         return {
             "start": self.start_node,
+            "char_persistence": self.char_persistence,
             "nodes": self.nodes
         }
+
+PART_DIRECTIVE_KEYS = (
+    "blink_left", "blink_center", "blink_right",
+    "mouth_left", "mouth_center", "mouth_right",
+    "overlay_left", "overlay_center", "overlay_right",
+)
+
+
+def validate_part_files(result: dict, project_root: str = ".") -> list:
+    """Return (node_id, key, path) tuples for missing character part files."""
+    missing = []
+    for node in result.get("nodes", []):
+        node_id = node.get("id", "?")
+        for key in PART_DIRECTIVE_KEYS:
+            value = node.get(key, "")
+            if not value:
+                continue
+            path = os.path.join(project_root, value)
+            if not os.path.isfile(path):
+                missing.append((node_id, key, value))
+    return missing
+
 
 def main():
     input_path = "assets/scripts/main_story_multi.gality"
@@ -200,7 +244,7 @@ def main():
 
     if not os.path.exists(input_path):
         print(f"[Compiler Error] Source file not found: {input_path}")
-        return
+        return 1
 
     with open(input_path, "r", encoding="utf-8") as f:
         source_code = f.read()
@@ -208,12 +252,20 @@ def main():
     compiler = GalityCompiler()
     result = compiler.compile(source_code)
 
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    missing = validate_part_files(result)
+    if missing:
+        print(f"[GalityCompiler] Error: {len(missing)} missing character part file(s):")
+        for node_id, key, value in missing[:20]:
+            print(f"  - {node_id}: {key} = {value}")
+        return 1
+
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
 
     print(f"[GalityCompiler] Successfully compiled '{input_path}' -> '{output_path}'")
     print(f"[GalityCompiler] Generated {len(result['nodes'])} valid AST nodes. Start node: '{result['start']}'")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

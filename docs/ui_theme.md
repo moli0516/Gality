@@ -742,6 +742,39 @@ Non-speaking characters are dimmed automatically:
 **To disable dimming**: Modify `LayerRenderer.hpp` and remove the dimming
 logic. (Or submit a feature request.)
 
+### Layered Character Parts
+
+Optional `characterParts` section controls blink and mouth animation for
+characters that declare `blink` / `mouth` / `overlay` layers in `.gality`
+scripts:
+
+```json
+"characterParts": {
+  "enabled": true,
+  "blink": {
+    "minInterval": 3.0,
+    "maxInterval": 7.0,
+    "duration": 0.12
+  },
+  "mouth": {
+    "enabled": true,
+    "interval": 0.15
+  }
+}
+```
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | bool | `true` | Master switch for layered character parts |
+| `blink.minInterval` | float | `3.0` | Minimum seconds between blinks |
+| `blink.maxInterval` | float | `7.0` | Maximum seconds between blinks |
+| `blink.duration` | float | `0.12` | Seconds the closed-eye frame stays visible |
+| `mouth.enabled` | bool | `true` | Enable typewriter / voice driven mouth motion |
+| `mouth.interval` | float | `0.15` | Seconds between open/closed mouth toggles |
+
+All keys are optional; missing keys use the defaults above. Existing projects
+without layered part directives render exactly as before.
+
 ---
 
 ## 11. Common Customizations

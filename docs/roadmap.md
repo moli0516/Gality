@@ -100,32 +100,29 @@ cg: assets/cg/sunset_confession.jpg
 -> next
 ```
 
-#### Layered Character Parts
-- Blink controller
-- Mouth controller
-- Expression layer overlays
+#### ✅ Layered Character Parts (Implemented)
+- Blink controller — randomized per-slot interval with deterministic seeded mode
+- Mouth controller — typewriter / voice driven open-close toggling for the active slot
+- Expression overlay, mouth and blink layers with shared base transform and dimming
+- DSL directives: `blink`, `mouth`, `overlay` plus `_left` / `_center` / `_right`
+- Data-driven `characterParts` block in `ui_theme.json`
+- Save/load/rollback persistence with old-save compatibility
+- Compiler part-file validation, placeholder generator and demo script
 
-**Why**: Currently, characters are static sprites. Layered parts allow
-subtle animation without full sprite swaps.
-
-**Expected Usage**:
+**Usage**:
 
 ```gality
 [character]
 char: assets/characters/senior_normal.png
 blink: assets/characters/senior_blink.png
 mouth: assets/characters/senior_mouth_open.png
+overlay: assets/characters/senior_blush.png
 學姐: 你好。
 -> next
 ```
 
-#### AI Toolchain
-- DeepL API integration for translation
-- Azure TTS integration for voice
-- Stable Diffusion API integration for image generation
-- GPT-4 API integration for dynamic dialogue
-
-**Why**: Reduce creator workload for localization and asset generation.
+See the [Character Guide](character_guide.md#10-layered-character-parts) and
+[Script Language](script_language.md#layered-character-parts-blink-mouth-overlay).
 
 #### FX Registry (Deferred to v0.5.0)
 - User-defined C++ `.hpp` modules for custom effects
@@ -168,6 +165,17 @@ will too.
 - Steam SDK integration layer
 - Achievement API hooks
 - Cloud save support
+
+---
+
+### 🔮 Later — AI Toolchain
+
+- DeepL API integration for translation
+- Azure TTS integration for voice
+- Stable Diffusion API integration for image generation
+- GPT-4 API integration for dynamic dialogue
+
+**Why**: Reduce creator workload for localization and asset generation.
 
 ---
 
@@ -337,6 +345,6 @@ requests** are more likely to be accepted.
 
 ---
 
-**Last updated**: 2026-09-17
+**Last updated**: 2026-12-18
 
-**Next update**: When v0.4.0 development begins
+**Next update**: As v0.4.0 features are completed

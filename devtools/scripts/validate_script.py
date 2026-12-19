@@ -177,6 +177,15 @@ def check_resources(node, project_root, ignore_resources=None):
         "char": node.get("char_center"),
         "char_left": node.get("char_left"),
         "char_right": node.get("char_right"),
+        "blink_left": node.get("blink_left"),
+        "blink_center": node.get("blink_center", node.get("blink")),
+        "blink_right": node.get("blink_right"),
+        "mouth_left": node.get("mouth_left"),
+        "mouth_center": node.get("mouth_center", node.get("mouth")),
+        "mouth_right": node.get("mouth_right"),
+        "overlay_left": node.get("overlay_left"),
+        "overlay_center": node.get("overlay_center", node.get("overlay")),
+        "overlay_right": node.get("overlay_right"),
     }
 
     for key, val in resources.items():

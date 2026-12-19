@@ -44,6 +44,7 @@ A `.gality` file is a **plain-text script** with UTF-8 encoding.
 
 ```
 @start <entry_node_id>       ← Entry point (required)
+@char_persistence <mode>     ← Optional: persist | legacy
 
 [<node_id>]                  ← Node declaration
 <attribute>: <value>         ← Node attributes (optional)
@@ -79,6 +80,28 @@ Declares the entry point of the script.
 - The target must exist as a node
 
 **Default**: If missing, the compiler uses `node_01`.
+
+### `@char_persistence`
+
+Controls how `char_*` and layered part directives behave when omitted.
+
+```gality
+@char_persistence legacy
+```
+
+**Values**:
+
+| Value | Behavior |
+|---|---|
+| `persist` (default) | Omitted `char_*` directives keep the previous slot; empty values clear individual slots; changing/removing a base clears that slot's parts unless re-specified |
+| `legacy` | Each dialogue node starts with an empty character stage; only `char_*` listed on that node remain; layered parts are cleared with their slot and may be specified on the same node |
+
+**Rules**:
+- Must appear **before any node**
+- Defaults to `persist` when omitted
+- Compiled into the AST as `"char_persistence"`
+- `main_story_multi.gality` uses `@char_persistence legacy` to preserve its
+  authored clear-on-omit behavior
 
 ### `->` (Advance)
 
@@ -592,6 +615,10 @@ Attributes configure the node's presentation.
 | `char_left` | string | `char_left: assets/characters/senior.png` |
 | `char_center` | string | `char_center: assets/characters/president.png` |
 | `char_right` | string | `char_right: assets/characters/junior.png` |
+| `blink` / `mouth` / `overlay` | string | `blink: assets/characters/senior_blink.png` |
+| `blink_left` / `blink_center` / `blink_right` | string | `blink_center: assets/characters/senior_blink.png` |
+| `mouth_left` / `mouth_center` / `mouth_right` | string | `mouth_right: assets/characters/junior_mouth.png` |
+| `overlay_left` / `overlay_center` / `overlay_right` | string | `overlay: assets/characters/senior_blush.png` |
 | `active_char` | string | `active_char: left` |
 | `weather` | string | `weather: rain` |
 | `shake` | float | `shake: 0.5` |
@@ -684,7 +711,43 @@ active_char: center
 **Note**: `char:` is shorthand for `char_center:`.
 
 **Persistence**: Characters persist until changed. Setting `char_left: ` with
-empty value removes the left character.
+empty value removes the left character. Scripts that need the pre-v0.4
+clear-on-omit behavior can opt out with `@char_persistence legacy` at the top
+of the script.
+
+### Layered Character Parts (`blink`, `mouth`, `overlay`)
+
+Attach transparent PNG layers to a character slot:
+
+```gality
+[node]
+char: assets/characters/senior_normal.png
+blink: assets/characters/senior_blink.png
+mouth: assets/characters/senior_mouth_open.png
+overlay: assets/characters/senior_blush.png
+學姐: 你好。
+-> next
+```
+
+- `blink`, `mouth` and `overlay` are shorthand for the `center` slot.
+- Use `blink_left` / `blink_center` / `blink_right` (and the matching
+  `mouth_*` / `overlay_*` names) for explicit slots.
+- Part PNGs must be transparent and the same dimensions as the base sprite.
+- Draw order per slot: base → overlay → mouth → blink.
+- Parts persist between nodes like `char_*` directives.
+- Changing or removing a slot's base character clears that slot's parts unless
+  they are re-specified in the same node.
+- An empty value removes only that part:
+
+```gality
+[node]
+blink_center:
+旁白: 角色停止眨眼。
+-> next
+```
+
+Runtime behavior and `characterParts` settings in `ui_theme.json` are
+documented in the [Character Guide](character_guide.md#10-layered-character-parts).
 
 ### `active_char`
 
@@ -859,6 +922,7 @@ bg: assets/bg/classroom.jpg    // Inline comment
 <file>          ::= <directive> <node>+
 
 <directive>     ::= "@start" <node_id>
+<directive>     ::= "@char_persistence" ("persist" | "legacy")
 
 <node>          ::= "[" <node_id> "]" <attribute>* <content> "->" <node_id>
 
@@ -911,6 +975,8 @@ a JSON AST.
 | Duplicate node IDs | ❌ **Error** |
 | Dangling `->` targets | ❌ **Error** |
 | Missing `@start` | ⚠️ Warning (uses `node_01`) |
+| Unknown `@char_persistence` mode | ⚠️ Warning (uses `persist`) |
+| Missing layered part file (`blink_*` / `mouth_*` / `overlay_*`) | ❌ **Error** |
 | Unknown attributes | ⚠️ Warning |
 | Unknown rich tags | ⚠️ Warning |
 | Malformed `IF` syntax | ❌ **Error** |
@@ -931,6 +997,7 @@ The AST is JSON with this structure:
 ```json
 {
   "start": "node_01",
+  "char_persistence": "persist",
   "nodes": [
     {
       "id": "node_01",

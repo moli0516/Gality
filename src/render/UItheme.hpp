@@ -68,6 +68,22 @@ struct CharacterScalingStyle {
     float bottomOffset = 0.0f;
 };
 
+struct CharacterPartsStyle {
+    struct BlinkStyle {
+        float minInterval = 3.0f;
+        float maxInterval = 7.0f;
+        float duration = 0.12f;
+    };
+    struct MouthStyle {
+        bool enabled = true;
+        float interval = 0.15f;
+    };
+
+    bool enabled = true;
+    BlinkStyle blink;
+    MouthStyle mouth;
+};
+
 // ============================================================================
 // ⚠️ 新增：文字陰影
 // ============================================================================
@@ -657,6 +673,26 @@ private:
         characterScaling.bottomOffset = cs.value("bottomOffset", 0.0f);
     }
 
+    void parseCharacterParts(const json& j) {
+        if (!j.contains("characterParts") || !j["characterParts"].is_object()) return;
+
+        const auto& cp = j["characterParts"];
+        characterParts.enabled = cp.value("enabled", true);
+
+        if (cp.contains("blink") && cp["blink"].is_object()) {
+            const auto& blink = cp["blink"];
+            characterParts.blink.minInterval = blink.value("minInterval", 3.0f);
+            characterParts.blink.maxInterval = blink.value("maxInterval", 7.0f);
+            characterParts.blink.duration = blink.value("duration", 0.12f);
+        }
+
+        if (cp.contains("mouth") && cp["mouth"].is_object()) {
+            const auto& mouth = cp["mouth"];
+            characterParts.mouth.enabled = mouth.value("enabled", true);
+            characterParts.mouth.interval = mouth.value("interval", 0.15f);
+        }
+    }
+
 public:
     DialogueBoxStyle dialogueStyle;
     ChoiceUIStyle choiceStyle;
@@ -664,6 +700,7 @@ public:
     NotificationStyle notificationStyle;
     MainMenuStyle mainMenuStyle;
     CharacterScalingStyle characterScaling;
+    CharacterPartsStyle characterParts;
     FontConfig fonts;
 
     bool loadFromFile(const std::string& filePath) {
@@ -952,6 +989,7 @@ public:
 
             parseDialogueButtons(j);
             parseCharacterScaling(j);
+            parseCharacterParts(j);
             parseMainMenu(j);
 
             if (verbose) {
