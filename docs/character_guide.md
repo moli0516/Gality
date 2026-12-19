@@ -1029,6 +1029,17 @@ For a quick test fixture, run
 `python3 devtools/scripts/gen_placeholder_character_parts.py` and compile
 `assets/scripts/layered_parts_demo.gality`.
 
+### Main story usage
+
+`assets/scripts/main_story_multi.gality` keeps `@char_persistence legacy` and
+declares `blink_*`/`mouth_*` parts explicitly on each dialogue node where
+`senior_normal.png` or `junior_normal.png` appears (61 nodes: 50 senior, 24
+junior, 13 with both). Other characters and expressions, including
+`president_normal.png`, have no layered parts; glasses are unsupported by the
+placeholder generator. Because legacy clears the stage on every dialogue node,
+parts must be declared per node; switching the story to `persist` would instead
+retain earlier characters and parts on nodes that omit `char_*`.
+
 ---
 
 ## 11. Troubleshooting

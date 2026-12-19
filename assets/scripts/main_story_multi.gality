@@ -24,6 +24,8 @@ weather: sakura
 [node_03]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_01.ogg
 學姐: 你終於來了！我們提報的<color=#FF5555><shake>自製 2D 遊戲引擎計畫 (Gality)</shake></color>，今天必須敲定架構方向。
 -> node_04
@@ -31,6 +33,8 @@ cv: assets/audio/cv_01.ogg
 [node_04]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 抱歉學姐，剛剛在精細校對 <color=#55FF55>SFML 3.x</color> 與 <color=#55FF55>C++17</color> 的字型 Advance 排版步進，稍微耽擱了幾分鐘。
 -> node_05
 
@@ -44,6 +48,8 @@ cv: assets/audio/cv_02.ogg
 [node_06]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 學姐過獎了。對了，昨晚我已經把 <color=#55FF55>Command 模式</color>的介面草稿畫出來了。
 -> node_07
 
@@ -57,6 +63,8 @@ cv: assets/audio/cv_03.ogg
 [node_08]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 用 <color=#55FF55>std::stack<Snapshot></color> 來管理，每個指令都對應一個可回溯的狀態。
 -> node_09
 
@@ -98,6 +106,8 @@ shake: 0.5
 [node_11]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_05.ogg
 學姐: 我已經把社團活動室的鑰匙準備好了，走吧。
 -> node_12
@@ -107,6 +117,8 @@ bg: assets/bg/hallway.jpg
 trans: wipe_left
 duration: 1.2
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 bgm: assets/audio/bgm_club.ogg
 weather: none
 cv: assets/audio/cv_senior_12.ogg
@@ -160,6 +172,8 @@ char: assets/characters/senior_smile.png
 [node_20]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_10.ogg
 學姐: 聽起來很穩健！那如果遊戲載入上百張高解析度 CG，記憶體會不會崩潰？
 -> node_21
@@ -167,6 +181,8 @@ cv: assets/audio/cv_10.ogg
 [node_21]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 這點請放心，我手寫了泛型 <color=#55FF55>LRU 快取機制</color>，久未使用的紋理會被自動踢出 RAM。
 -> node_22
 
@@ -180,6 +196,8 @@ cv: assets/audio/cv_12.ogg
 [node_23]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 不過接下來的關鍵在於：劇本創作者應該用什麼方式編寫故事？
 -> choice_02
 
@@ -223,6 +241,8 @@ bg: assets/bg/clubroom.jpg
 [node_27]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_13.ogg
 學姐: 把架構圖拍下來吧，這可是我們 Gality 的第一版設計稿。
 -> node_28
@@ -251,6 +271,8 @@ weather: rain
 [node_31]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_15.ogg
 學姐: 已經傍晚六點了呢... 肚子也開始咕嚕咕嚕叫了。
 -> node_32
@@ -300,12 +322,16 @@ bg: assets/bg/station.jpg
 trans: wipe_left
 duration: 1.0
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 對了學姐，關於視覺渲染的 PostFX 後處理，你希望支援哪些功能？
 -> node_35
 
 [node_35]
 bg: assets/bg/station.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_postfx.ogg
 學姐: 想要有回憶濾鏡的高斯模糊，還有遇到驚悚或震撼情節時的震動！
 -> node_36
@@ -361,6 +387,8 @@ char: assets/characters/senior_smile.png
 [node_43]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_cv_ask.ogg
 學姐: 說起來，你把 Gality 寫得這麼嚴謹，是為了未來的求職或升學打算嗎？
 -> node_44
@@ -368,6 +396,8 @@ cv: assets/audio/cv_cv_ask.ogg
 [node_44]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 嗯，這能全面展示 <color=#55FF55>C++17</color> 底層指標控制與圖形學知識，無論投遞量化開發還是後端架構都很有說服力。
 -> node_45
 
@@ -585,6 +615,8 @@ bg: assets/bg/clubroom.jpg
 trans: wipe_left
 duration: 1.0
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_senior_78.ogg
 學姐: 對了，美術部那邊提出了新需求，問我們能不能支援動態幀動畫。
 -> node_79
@@ -592,6 +624,8 @@ cv: assets/audio/cv_senior_78.ogg
 [node_79]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 幀動畫的話，我可以用 AnimatedSprite 類別裁切 Sprite Sheet 來實現。
 -> node_80
 
@@ -665,6 +699,8 @@ cv: assets/audio/cv_disappoint.ogg
 [node_87]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 既然要衝刺，我們必須將工作拆分：學姐負責編寫宣傳劇本，我專注工具鏈打包。
 -> node_88
 
@@ -696,6 +732,8 @@ cv: assets/audio/cv_typing.ogg
 [node_92]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 另外在渲染器端，我實作了純向量繪製的原生除錯面板，摒棄所有外部肥大 GUI 框架。
 -> node_93
 
@@ -762,12 +800,16 @@ cv: assets/audio/cv_strict.ogg
 [node_99]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 哈哈，因為即將進入最後衝刺階段：資產保護與加密打包。
 -> node_100
 
 [node_100]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_protect.ogg
 學姐: 對耶！萬一玩家直接打開遊戲資料夾，劇透 CG 和結局全被看光怎麼辦？
 -> node_101
@@ -790,6 +832,8 @@ weather: snow
 [node_103]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_late.ogg
 學姐: 好久沒有這麼晚回家了，街道上幾乎都沒人了呢。
 -> node_104
@@ -797,6 +841,8 @@ cv: assets/audio/cv_late.ogg
 [node_104]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 夜晚很安靜，正好適合在大腦裡理順明日的自動化建置腳本 `build_game.bat`。
 -> node_105
 
@@ -832,6 +878,8 @@ weather: none
 [node_109]
 bg: assets/bg/station.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_station_night.ogg
 學姐: 明天就是週五截稿日了，我們一定能如期交付對吧？
 -> node_110
@@ -921,6 +969,8 @@ weather: sakura
 [node_124]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_judge_come.ogg
 學姐: 審查員來了... 稍微有點緊張呢。
 -> node_125
@@ -1069,6 +1119,8 @@ notify: chapter | 第一幕 | 四人集結
 [node_143]
 bg: assets/bg/hallway.jpg
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 cv: assets/audio/cv_jun_01.ogg
 學妹: 等等！前面那兩位學長學姐，請先留步！
 -> node_144
@@ -1077,6 +1129,8 @@ cv: assets/audio/cv_jun_01.ogg
 bg: assets/bg/hallway.jpg
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_senior_who.ogg
 學姐: 咦？妳是一年級新入社的羽月同學吧？怎麼跑得這麼急？
@@ -1118,6 +1172,8 @@ $ favorability += 10
 [node_147_listen]
 bg: assets/bg/hallway.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_smug.png
 active_char: right
 cv: assets/audio/cv_jun_03.ogg
@@ -1136,7 +1192,11 @@ cv: assets/audio/cv_jun_04.ogg
 [node_148]
 bg: assets/bg/hallway.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_jun_05.ogg
 學妹: 我在國高中時期就接過不少視覺小說前端案子，這次校園祭展覽，我也要加入開發小組！
@@ -1173,6 +1233,8 @@ cv: assets/audio/cv_pres_01.ogg
 [node_152]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/president_normal.png
 active_char: left
 cv: assets/audio/cv_senior_pres.ogg
@@ -1182,6 +1244,8 @@ cv: assets/audio/cv_senior_pres.ogg
 [node_153]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/president_normal.png
 active_char: right
 cv: assets/audio/cv_pres_02.ogg
@@ -1259,6 +1323,8 @@ weather: rain
 [node_163]
 bg: assets/bg/cafe.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/president_normal.png
 active_char: right
 cv: assets/audio/cv_pres_04.ogg
@@ -1268,6 +1334,8 @@ cv: assets/audio/cv_pres_04.ogg
 [node_164]
 bg: assets/bg/cafe.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/president_normal.png
 active_char: left
 cv: assets/audio/cv_jun_08.ogg
@@ -1315,7 +1383,11 @@ cv: assets/audio/cv_pres_05.ogg
 [node_167]
 bg: assets/bg/cafe.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_jun_09.ogg
 學妹: 對了學長，你在 `DialogueBox` 裡寫的打字機效果，遇到多行標籤時如果沒加緩衝，顏色會不會錯亂？
@@ -1359,6 +1431,8 @@ weather: snow
 [node_173]
 bg: assets/bg/night_street.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/president_normal.png
 active_char: right
 cv: assets/audio/cv_pres_07.ogg
@@ -1514,7 +1588,11 @@ cv: assets/audio/cv_jun_15.ogg
 [node_195]
 bg: assets/bg/classroom.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/senior_normal.png
+blink_right: assets/characters/senior_normal_blink.png
+mouth_right: assets/characters/senior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_jun_195.ogg
 學妹: 學長，你覺得... 我們的引擎真的能改變什麼嗎？
@@ -1523,7 +1601,11 @@ cv: assets/audio/cv_jun_195.ogg
 [node_196]
 bg: assets/bg/classroom.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/senior_normal.png
+blink_right: assets/characters/senior_normal_blink.png
+mouth_right: assets/characters/senior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_senior_196.ogg
 學姐: 怎麼突然問這個？
@@ -1533,6 +1615,8 @@ cv: assets/audio/cv_senior_196.ogg
 bg: assets/bg/classroom.jpg
 char_left: assets/characters/junior_pout.png
 char_right: assets/characters/senior_normal.png
+blink_right: assets/characters/senior_normal_blink.png
+mouth_right: assets/characters/senior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_jun_197.ogg
 學妹: 我在國中時，用一個現成的引擎做過一個小遊戲。
@@ -1542,6 +1626,8 @@ cv: assets/audio/cv_jun_197.ogg
 bg: assets/bg/classroom.jpg
 char_left: assets/characters/junior_pout.png
 char_right: assets/characters/senior_normal.png
+blink_right: assets/characters/senior_normal_blink.png
+mouth_right: assets/characters/senior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_jun_198.ogg
 學妹: 但那個引擎太笨重了。很多想做的效果都做不出來。
@@ -1550,7 +1636,11 @@ cv: assets/audio/cv_jun_198.ogg
 [node_199]
 bg: assets/bg/classroom.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/senior_normal.png
+blink_right: assets/characters/senior_normal_blink.png
+mouth_right: assets/characters/senior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_jun_199.ogg
 學妹: 所以我一直想... 如果有一個真正自由的引擎...
@@ -1559,6 +1649,8 @@ cv: assets/audio/cv_jun_199.ogg
 [node_200]
 bg: assets/bg/classroom.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/senior_smile.png
 active_char: right
 cv: assets/audio/cv_senior_200.ogg
@@ -1601,6 +1693,8 @@ trans: wipe_left
 duration: 1.0
 bgm: assets/audio/bgm_suspense.ogg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/president_serious.png
 active_char: left
 cv: assets/audio/cv_jun_03.ogg
@@ -1753,7 +1847,11 @@ bg: assets/bg/clubroom.jpg
 [node_224]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_21.ogg
 學姐: 我也一起去。如果真的有幽靈，我至少要親眼見證。
@@ -1762,6 +1860,8 @@ cv: assets/audio/cv_21.ogg
 [node_225]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_smug.png
 active_char: right
 cv: assets/audio/cv_jun_17.ogg
@@ -1901,7 +2001,11 @@ weather: snow
 [node_240]
 bg: assets/bg/night_street.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_late.ogg
 學姐: 明天就是正式開展了... 剛才發生的事情，真的只是單純的硬體故障嗎？
@@ -1910,7 +2014,11 @@ cv: assets/audio/cv_late.ogg
 [node_241]
 bg: assets/bg/night_street.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_jun_11.ogg
 學妹: 不管是什麼，我都已經把展示用 Demo 的唯讀權限鎖死了，任何幽靈都別想在展示時搗亂！
@@ -1959,6 +2067,8 @@ notify: chapter | 第二幕 | 校園祭前夕的異常日常
 [node_247]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_26.ogg
 學姐: 早啊！昨晚睡得好嗎？我夢到我們的引擎在展場大放異彩呢。
 -> node_248
@@ -1966,6 +2076,8 @@ cv: assets/audio/cv_26.ogg
 [node_248]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 我: 我睡不太著。總覺得那個 666MB 的區塊不太對勁。
 -> node_249
 
@@ -2023,6 +2135,8 @@ bgm: assets/audio/bgm_club.ogg
 [node_257]
 bg: assets/bg/hallway.jpg
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 cv: assets/audio/cv_jun_22.ogg
 學妹: 學長！學姐！你們來得正好，我這邊的測試節點全部通過了！
 -> node_258
@@ -2053,7 +2167,11 @@ bg: assets/bg/hallway.jpg
 [node_261]
 bg: assets/bg/hallway.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_jun_24.ogg
 學妹: 在 Git 倉庫的歷史紀錄裡，有一個五年前的 commit，作者欄位是空的。
@@ -2063,6 +2181,8 @@ cv: assets/audio/cv_jun_24.ogg
 bg: assets/bg/hallway.jpg
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_32.ogg
 學姐: 空的？這怎麼可能，Git 不是強制要有作者資訊嗎？
@@ -2072,6 +2192,8 @@ cv: assets/audio/cv_32.ogg
 bg: assets/bg/hallway.jpg
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_jun_25.ogg
 學妹: 這就是奇怪的地方。而且那個 commit 的訊息只有一行：`I'm still here.`
@@ -2104,6 +2226,8 @@ cv: assets/audio/cv_pres_17.ogg
 [node_267]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/president_serious.png
 active_char: right
 cv: assets/audio/cv_pres_18.ogg
@@ -2158,7 +2282,11 @@ bg: assets/bg/clubroom.jpg
 [node_275]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 char_right: assets/characters/senior_normal.png
+blink_right: assets/characters/senior_normal_blink.png
+mouth_right: assets/characters/senior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_jun_27.ogg
 學妹: 音訊混音測試... 通過。
@@ -2280,7 +2408,11 @@ weather: rain
 [node_291]
 bg: assets/bg/night_street.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_38.ogg
 學姐: 明天見！記得早點睡，別再熬夜寫程式了。
@@ -2289,7 +2421,11 @@ cv: assets/audio/cv_38.ogg
 [node_292]
 bg: assets/bg/night_street.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: right
 cv: assets/audio/cv_jun_29.ogg
 學妹: 學長，明天要是出什麼差錯，我可不會原諒你喔。
@@ -2345,6 +2481,8 @@ bgm: assets/audio/bgm_suspense.ogg
 [node_corrupt_progression_02]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_58.ogg
 學姐: 你怎麼一直看著我？我臉上有什麼嗎？
 -> node_corrupt_progression_03
@@ -3007,6 +3145,8 @@ weather: sakura
 [node_rooftop_02]
 bg: assets/bg/rooftop.jpg
 char: assets/characters/senior_normal.png
+blink_center: assets/characters/senior_normal_blink.png
+mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_50.ogg
 學姐: 你把我叫到這裡，是有什麼重要的事嗎？
 -> node_rooftop_03
@@ -3073,6 +3213,8 @@ bgm: assets/audio/bgm_suspense.ogg
 [node_library_02]
 bg: assets/bg/library.jpg
 char: assets/characters/junior_normal.png
+blink_center: assets/characters/junior_normal_blink.png
+mouth_center: assets/characters/junior_normal_mouth_open.png
 cv: assets/audio/cv_jun_33.ogg
 學妹: 找到了。五年前的校刊，這裡有一篇關於資研社的報導。
 -> node_library_03
@@ -3375,6 +3517,8 @@ bgm: assets/audio/bgm_suspense.ogg
 [node_r_jun_01]
 bg: assets/bg/clubroom.jpg
 char_left: assets/characters/junior_normal.png
+blink_left: assets/characters/junior_normal_blink.png
+mouth_left: assets/characters/junior_normal_mouth_open.png
 cv: assets/audio/cv_jun_09.ogg
 學妹: 學長，你看這段堆疊回溯... 五年前那位失蹤的前輩，竟把自己的人格向量刻進了 SFML 的頂點緩衝區！
 -> node_r_jun_02
@@ -3825,7 +3969,11 @@ bg: assets/bg/office.jpg
 [node_comm_10]
 bg: assets/bg/office.jpg
 char_left: assets/characters/senior_normal.png
+blink_left: assets/characters/senior_normal_blink.png
+mouth_left: assets/characters/senior_normal_mouth_open.png
 char_right: assets/characters/junior_normal.png
+blink_right: assets/characters/junior_normal_blink.png
+mouth_right: assets/characters/junior_normal_mouth_open.png
 active_char: left
 cv: assets/audio/cv_senior_comm_10.ogg
 學姐: 但我們還在這裡，不是嗎？
