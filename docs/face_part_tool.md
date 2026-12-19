@@ -145,11 +145,12 @@ python3 devtools/scripts/gen_procedural_face_parts.py \
   assets/characters/senior_normal.png \
   --parts-json /tmp/gality_face_parts/senior_normal/parts.json \
   --out-dir assets/characters \
-  [--force] [--blink-method curve|curve2|squash] [--squash-ratio 0.18] \
+  [--force] [--blink-only] [--blink-method curve2|curve|squash] \
+  [--curve2-thickness-scale 0.6] [--squash-ratio 0.18] \
   [--mouth-open-ratio 0.5] [--preview-dir DIR]
 ```
 
-The tool reads the 28 landmarks and mask PNGs recorded by `detect_face_parts.py`. It refuses to run when `parts.json` has `usable_for_parts` not equal to `true`, and refuses to overwrite an existing output unless `--force` is supplied. It does not modify the base image or any existing input.
+The tool reads the 28 landmarks and mask PNGs recorded by `detect_face_parts.py`. It refuses to run when `parts.json` has `usable_for_parts` not equal to `true`, and refuses to overwrite an existing output unless `--force` is supplied. It does not modify the base image or any existing input. `--blink-only` writes only the blink output so existing mouth-open files remain untouched.
 
 Output naming convention (full base canvas size, RGBA, transparent outside the drawn region; clipped to the detector masks):
 
@@ -158,11 +159,11 @@ Output naming convention (full base canvas size, RGBA, transparent outside the d
 
 ### Blink methods
 
-The generator currently supports three procedural blink methods. `curve` remains the default until the comparison candidate is selected; `curve2` and `squash` are available for side-by-side evaluation.
+The generator supports three procedural blink methods. `curve2` is the default. `curve` is retained for comparison, and `squash` is experimental: on `senior_normal.png` and `junior_normal.png` it does not produce a visible closed-eye line.
 
-- `--blink-method curve` (previous default): fills the eye landmark hull and draws a simple closed-eye arc with a fixed thin line and outer lash flick. It can leave the original thick upper-lash band or lower-lid line visible as a ghost/double line when the fill hull is smaller than the drawn eye.
-- `--blink-method curve2`: measures a full eye fill region from the eye hull plus connected dark lash/outline pixels inside the eye mask (restricted to the mask, using connected components), covers the whole eye including the original upper-lash band and lower lid, then draws a lowered closed-eye curve. The curve drops by `35%` of eye height below the original upper-lid curve; thickness is derived from the median original lash-band thickness across the eye width and shared by both eyes; color is sampled from the original lash line; the outer lash flick is retained. Rendering uses 4x supersampling and mask-clipped, feathered fill edges. Trade-off: removes the double-line problem and keeps both eyes consistent, but the new line can look heavier or more uniform than the original art and depends on the relative-darkness threshold.
-- `--blink-method squash`: uses the same measured full eye region, squashes the original eye pixels vertically toward the upper-lash boundary by `--squash-ratio` (default `0.18`), keeps only dark low-saturation lash/outline pixels relative to the sampled lash color (dropping iris/sclera colors), and composites them over a feathered skin-colored fill of the original region. The same ratio and lash-color thresholds are used for both eyes; rendering uses 4x supersampling and mask clipping. Trade-off: preserves the original art's lash style and typically looks more natural, but fine lashes can be dropped, some dark non-lash pixels may remain, and the result can look flatter/thinner. Larger ratios preserve more open-eye height; smaller ratios make a tighter closed line.
+- `--blink-method curve`: previous default; fills the eye landmark hull and draws a simple closed-eye arc with a fixed thin line and outer lash flick. It can leave the original thick upper-lash band or lower-lid line visible as a ghost/double line when the fill hull is smaller than the drawn eye.
+- `--blink-method curve2` (default): measures a full eye fill region from the eye hull plus connected dark lash/outline pixels inside the eye mask (restricted to the mask, using connected components), covers the whole eye including the original upper-lash band and lower lid, then draws a lowered closed-eye curve. The closed-eye line uses one shared eye-height-relative baseline: both eyes drop by the same relative `35%` of the average measured eye height from their measured upper-lid line, and both use the averaged upper-lid arc curvature. Thickness is the shared median measured lash-band thickness scaled by `--curve2-thickness-scale` (default `0.6`); color is sampled from the original lash line; the outer lash flick is retained. Rendering uses 4x supersampling, mask clipping, and a `2.0 px` fill-edge feather so the skin fill blends less visibly. Trade-off: removes the double-line problem and keeps both eyes consistent, but the redrawn line is still simpler than hand-drawn lashes and depends on the relative-darkness threshold.
+- `--blink-method squash` (experimental): uses the same measured full eye region, squashes the original eye pixels vertically toward the upper-lash boundary by `--squash-ratio` (default `0.18`), keeps only dark low-saturation lash/outline pixels relative to the sampled lash color (dropping iris/sclera colors), and composites them over a feathered skin-colored fill of the original region. The same ratio and lash-color thresholds are used for both eyes; rendering uses 4x supersampling and mask clipping. It is experimental because it can drop fine lashes or retain dark non-lash pixels, and in testing did not produce a visible closed-eye line on the sample characters.
 
 An optional `--preview-dir DIR` writes verification previews outside the repository: `base_crop.png`, `blink_composite.png`, `mouth_composite.png`, and `compare.png` (side-by-side 3x face crops with labels).
 
