@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python script checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: devtools/requirements-test.txt
+
+      - name: Install Python test dependencies
+        run: python -m pip install -r devtools/requirements-test.txt
+
+      - name: Compile main story
+        run: |
+          python3 devtools/scripts/gality_compiler.py \
+            assets/scripts/main_story_multi.gality \
+            assets/scripts/demo_long.json
+
+      - name: Validate compiled script
+        run: python3 devtools/scripts/validate_script.py assets/scripts/demo_long.json
+
+      - name: Run Python tests
+        run: python3 -m unittest discover -s devtools/tests -v
+
+  macos:
+    name: macOS build and regression tests
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: ${{ runner.os }}-brew-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            ${{ runner.os }}-brew-
+
+      - name: Install Homebrew dependencies
+        run: brew install cmake sfml nlohmann-json
+
+      - name: Build, bundle, and verify Gality.app
+        run: |
+          export CMAKE_PREFIX_PATH="$(brew --prefix)"
+          ./build_game.sh
+
+      - name: Build C++ regression tests
+        run: |
+          BREW_PREFIX="$(brew --prefix)"
+          mkdir -p build/tests
+          for test in ui_text_mainmenu nine_slice_regression layered_character_parts; do
+            g++ -std=c++17 -DGALITY_DEV_BUILD \
+              -I"$BREW_PREFIX/include" -Isrc \
+              "tests/$test.cpp" \
+              -L"$BREW_PREFIX/lib" -Wl,-rpath,"$BREW_PREFIX/lib" \
+              -lsfml-graphics -lsfml-window -lsfml-system -lsfml-audio \
+              -o "build/tests/$test"
+          done
+
+      - name: Run C++ regression tests
+        run: |
+          for test in ui_text_mainmenu nine_slice_regression layered_character_parts; do
+            echo "Running $test"
+            "./build/tests/$test"
+          done
