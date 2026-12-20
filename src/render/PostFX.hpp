@@ -118,7 +118,7 @@ public:
         }
     }
 
-    void applyAndDraw(sf::RenderWindow& window, const sf::RenderTexture& sceneBuffer) {
+    void applyAndDraw(sf::RenderTarget& target, const sf::RenderTexture& sceneBuffer) {
         sf::Sprite sceneSprite(sceneBuffer.getTexture());
         sceneSprite.setPosition(shakeOffset);
 
@@ -140,18 +140,18 @@ public:
                 colored.setPosition(shakeOffset);
 
                 if (blurLoaded && blurRadius > 0.05f) {
-                    window.draw(colored, &blurShader);
+                    target.draw(colored, &blurShader);
                 } else {
-                    window.draw(colored);
+                    target.draw(colored);
                 }
                 return;
             }
         }
 
         if (blurLoaded && blurRadius > 0.05f) {
-            window.draw(sceneSprite, &blurShader);
+            target.draw(sceneSprite, &blurShader);
         } else {
-            window.draw(sceneSprite);
+            target.draw(sceneSprite);
         }
     }
 };

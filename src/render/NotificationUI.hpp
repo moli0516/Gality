@@ -9,6 +9,7 @@
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
 #include "UITheme.hpp"
+#include "LogicalView.hpp"
 
 class NotificationUI {
 public:
@@ -256,8 +257,8 @@ public:
     void draw(sf::RenderTarget& target) {
         if (!fontPtr || !hasFont || !style.enabled) return;
 
-        float screenWidth = static_cast<float>(target.getSize().x);
-        float screenHeight = static_cast<float>(target.getSize().y);
+        const float screenWidth = static_cast<float>(gality::kLogicalWidth);
+        const float screenHeight = static_cast<float>(gality::kLogicalHeight);
 
         for (size_t i = 0; i < active.size(); ++i) {
             const auto& n = active[i];

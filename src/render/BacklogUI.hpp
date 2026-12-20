@@ -7,6 +7,7 @@
 #include <regex>
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
+#include "LogicalView.hpp"
 
 struct HistoryEntry {
     std::string speaker;
@@ -120,7 +121,7 @@ public:
     void draw(sf::RenderTarget& target) {
         if (!visible || !fontPtr || !hasFont) return;
 
-        sf::Vector2f targetSize(static_cast<float>(target.getSize().x), static_cast<float>(target.getSize().y));
+        const sf::Vector2f targetSize(static_cast<float>(gality::kLogicalWidth), static_cast<float>(gality::kLogicalHeight));
 
         // 1. 全螢幕半透明遮罩背景
         sf::RectangleShape overlay(targetSize);

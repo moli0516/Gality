@@ -14,6 +14,7 @@
 #include "../core/GalleryProgress.hpp"
 #include "../core/FontManager.hpp"
 #include "NineSliceSprite.hpp"
+#include "LogicalView.hpp"
 
 using json = nlohmann::json;
 
@@ -99,7 +100,7 @@ private:
         // ===== 計算滾動範圍 =====
         int totalRows = (static_cast<int>(entries.size()) + COLUMNS - 1) / COLUMNS;
         float totalHeight = totalRows * (thumbnailHeight + thumbnailSpacing);
-        float visibleBottom = 1080.0f - 60.0f;   // 底部留 60px
+        float visibleBottom = gality::kLogicalHeightF - 60.0f;   // 底部留 60px
         float visibleHeight = visibleBottom - gridStartY;
         maxScrollOffset = std::max(0.0f, totalHeight - visibleHeight);
         scrollOffset = std::clamp(scrollOffset, 0.0f, maxScrollOffset);
@@ -178,18 +179,18 @@ private:
             sf::VertexArray gradient(sf::PrimitiveType::TriangleStrip, 4);
             gradient[0].position = sf::Vector2f(0.0f, visibleBottom - fadeHeight);
             gradient[0].color = sf::Color(8, 10, 14, 0);
-            gradient[1].position = sf::Vector2f(1920.0f, visibleBottom - fadeHeight);
+            gradient[1].position = sf::Vector2f(gality::kLogicalWidthF, visibleBottom - fadeHeight);
             gradient[1].color = sf::Color(8, 10, 14, 0);
             gradient[2].position = sf::Vector2f(0.0f, visibleBottom);
             gradient[2].color = sf::Color(8, 10, 14, 240);
-            gradient[3].position = sf::Vector2f(1920.0f, visibleBottom);
+            gradient[3].position = sf::Vector2f(gality::kLogicalWidthF, visibleBottom);
             gradient[3].color = sf::Color(8, 10, 14, 240);
             target.draw(gradient);
         }
 
         // ===== ⚠️ 右側滾動條 =====
         if (maxScrollOffset > 0.0f) {
-            float scrollbarX = 1880.0f;
+            float scrollbarX = (gality::kLogicalWidthF - 40.0f);
             float scrollbarY = gridStartY;
             float scrollbarH = visibleHeight;
             float scrollbarW = 6.0f;
@@ -214,7 +215,7 @@ private:
         // ===== 底部提示 =====
         sf::Text hint(*fontPtr, "Click a CG to view | ESC to close", 16);
         hint.setFillColor(sf::Color(120, 130, 150));
-        hint.setPosition(sf::Vector2f(gridStartX, 1040.0f));
+        hint.setPosition(sf::Vector2f(gridStartX, (gality::kLogicalHeightF - 40.0f)));
         target.draw(hint);
     }
 
@@ -235,16 +236,16 @@ private:
             sf::Sprite sprite(*fullTexture);
             auto texSize = fullTexture->getSize();
             if (texSize.x > 0 && texSize.y > 0) {
-                float scaleX = 1920.0f / static_cast<float>(texSize.x);
-                float scaleY = 1080.0f / static_cast<float>(texSize.y);
+                float scaleX = gality::kLogicalWidthF / static_cast<float>(texSize.x);
+                float scaleY = gality::kLogicalHeightF / static_cast<float>(texSize.y);
                 float scale = std::min(scaleX, scaleY);
                 sprite.setScale(sf::Vector2f(scale, scale));
 
                 float scaledW = static_cast<float>(texSize.x) * scale;
                 float scaledH = static_cast<float>(texSize.y) * scale;
                 sprite.setPosition(sf::Vector2f(
-                    (1920.0f - scaledW) * 0.5f,
-                    (1080.0f - scaledH) * 0.5f
+                    (gality::kLogicalWidthF - scaledW) * 0.5f,
+                    (gality::kLogicalHeightF - scaledH) * 0.5f
                 ));
                 target.draw(sprite);
             }
@@ -433,7 +434,7 @@ public:
             hoveredIndex = -1;
             scrollOffset = 0.0f;
             maxScrollOffset = 0.0f;
-            backgroundDim.setSize(sf::Vector2f(1920.0f, 1080.0f));
+            backgroundDim.setSize(sf::Vector2f(gality::kLogicalWidthF, gality::kLogicalHeightF));
             backgroundDim.setPosition(sf::Vector2f(0.0f, 0.0f));
             backgroundDim.setFillColor(sf::Color(8, 10, 14, 240));
         }
