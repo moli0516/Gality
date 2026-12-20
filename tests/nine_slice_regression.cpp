@@ -44,6 +44,8 @@
 #include "../src/editor/ThemeEditor.hpp"
 #undef private
 
+#include "test_font_support.hpp"
+
 static int g_failures = 0;
 
 static void check(bool cond, const std::string& name, const std::string& detail = "") {
@@ -269,7 +271,7 @@ int main() {
         std::cerr << "Failed to load assets/config/ui_theme.json\n";
         return 1;
     }
-    FontManager::instance().initialize(theme.fonts.available, theme.fonts.defaultName);
+    initializeTestFonts(theme.fonts.available, theme.fonts.defaultName);
 
     const bool haveLegacyChoice =
         std::filesystem::exists("assets/ui/choice_normal.png") &&

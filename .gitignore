@@ -90,3 +90,8 @@ __pycache__/
 translation_cache.json
 # Track standard nine-slice sprites; legacy PNG art stays ignored
 !assets/ui/ui_*.png
+# Track tiny placeholder character parts required by the compiler; other character art stays ignored
+!assets/characters/senior_normal_blink.png
+!assets/characters/senior_normal_mouth_open.png
+!assets/characters/junior_normal_blink.png
+!assets/characters/junior_normal_mouth_open.png

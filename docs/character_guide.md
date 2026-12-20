@@ -968,8 +968,10 @@ overlay: assets/characters/senior_blush.png
 - Parts share the base sprite's scale, position, bottom alignment and dimming
   color (active vs inactive).
 - Draw order is **base → expression overlay → mouth → blink** (closed eyes on top).
-- If a part file is missing or fails to load, Gality logs once and falls back to
-  the base sprite.
+- If a part file fails to load at runtime, Gality logs once and falls back to
+  the base sprite. The compiler is stricter: it aborts with an error when any
+  referenced part file is missing, so a clean checkout must contain every
+  referenced part PNG (the main story's four placeholders are tracked).
 
 ### Persistence and Clearing
 
@@ -1026,8 +1028,9 @@ identical to previous versions. Set `enabled` to `false` to disable layered
 parts entirely, or `mouth.enabled` to `false` to disable mouth motion only.
 
 For a quick test fixture, run
-`python3 devtools/scripts/gen_placeholder_character_parts.py` and compile
-`assets/scripts/layered_parts_demo.gality`.
+`python3 devtools/scripts/gen_placeholder_character_parts.py` (it also emits the
+four tiny character-part placeholders tracked in `assets/characters/`) and
+compile `assets/scripts/layered_parts_demo.gality`.
 
 ### Main story usage
 
@@ -1039,6 +1042,13 @@ junior, 13 with both). Other characters and expressions, including
 placeholder generator. Because legacy clears the stage on every dialogue node,
 parts must be declared per node; switching the story to `persist` would instead
 retain earlier characters and parts on nodes that omit `char_*`.
+
+The four referenced part files (`senior_normal_blink.png`,
+`senior_normal_mouth_open.png`, `junior_normal_blink.png`,
+`junior_normal_mouth_open.png`) are tiny tracked placeholders so a clean clone
+can compile the story. Base sprites and other media stay untracked: at runtime
+Gality falls back to the base sprite if a texture is missing, but the compiler
+rejects any missing part file before the game can run.
 
 ---
 
@@ -1117,7 +1127,8 @@ retain earlier characters and parts on nodes that omit `char_*`.
 
 1. **No base character for that slot**: parts clear when the base changes or is removed.
 2. **Missing part file**: the compiler rejects missing part files; at runtime the
-   base sprite is drawn and the failure is logged once.
+   base sprite is drawn and the failure is logged once. Add the missing part
+   file (or restore the tracked placeholder) before compiling.
 3. **Wrong canvas size**: parts should be transparent PNGs matching the base size.
 4. **Disabled in theme**: check `characterParts.enabled` in `ui_theme.json`.
 

@@ -1,0 +1,3 @@
+# Dependencies for devtools/tests Python unit tests.
+numpy>=1.26
+Pillow>=10.0

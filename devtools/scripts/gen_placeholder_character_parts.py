@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Generate tiny placeholder layered-character PNGs in assets/ui/.
+"""Generate tiny placeholder layered-character PNGs.
 
 Writes:
-  ui_character_part_base.png
-  ui_character_part_blink.png
-  ui_character_part_mouth_open.png
-  ui_character_part_overlay.png
+  assets/ui/ui_character_part_base.png
+  assets/ui/ui_character_part_blink.png
+  assets/ui/ui_character_part_mouth_open.png
+  assets/ui/ui_character_part_overlay.png
+  assets/characters/senior_normal_blink.png
+  assets/characters/senior_normal_mouth_open.png
+  assets/characters/junior_normal_blink.png
+  assets/characters/junior_normal_mouth_open.png
 
-All files are the same 64x96 RGBA canvas so parts overlay the base sprite
-exactly. Uses only the Python standard library. Existing files are never
-overwritten unless --force is passed.
+All files are the same 64x96 RGBA canvas so parts overlay each other exactly.
+The four tracked character-part files are required by the compiler for the
+main story; the base sprites themselves stay untracked. Uses only the Python
+standard library. Existing files are never overwritten unless --force is
+passed.
 """
 from __future__ import annotations
 
@@ -103,10 +109,14 @@ def paint_overlay(x: int, y: int) -> RGBA:
 
 
 SPRITES = [
-    ("ui_character_part_base.png", paint_base),
-    ("ui_character_part_blink.png", paint_blink),
-    ("ui_character_part_mouth_open.png", paint_mouth_open),
-    ("ui_character_part_overlay.png", paint_overlay),
+    ("assets/ui/ui_character_part_base.png", paint_base),
+    ("assets/ui/ui_character_part_blink.png", paint_blink),
+    ("assets/ui/ui_character_part_mouth_open.png", paint_mouth_open),
+    ("assets/ui/ui_character_part_overlay.png", paint_overlay),
+    ("assets/characters/senior_normal_blink.png", paint_blink),
+    ("assets/characters/senior_normal_mouth_open.png", paint_mouth_open),
+    ("assets/characters/junior_normal_blink.png", paint_blink),
+    ("assets/characters/junior_normal_mouth_open.png", paint_mouth_open),
 ]
 
 
@@ -115,11 +125,9 @@ def main() -> int:
     parser.add_argument("--force", action="store_true", help="Overwrite existing files")
     args = parser.parse_args()
 
-    out_dir = repo_root() / "assets" / "ui"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    for filename, painter in SPRITES:
-        path = out_dir / filename
+    for relative_path, painter in SPRITES:
+        path = repo_root() / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists() and not args.force:
             print(f"skip {path.relative_to(repo_root())} (exists; use --force to overwrite)")
             continue
