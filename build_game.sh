@@ -149,32 +149,96 @@ bundle_dylibs() {
     local APP="$1"
     local FRAMEWORKS="$APP/Contents/Frameworks"
     local BIN="$APP/Contents/MacOS/Gality"
+    local BIN_DIR
+    BIN_DIR="$(cd "$(dirname "$BIN")" && pwd)"
     local PREFIX="@executable_path/../Frameworks"
 
     local -a queue
     local -a libs
+    local -a search_dirs
     queue[0]="$BIN"
     local i=0
+
+    # 後備搜尋目錄（用於解析 @rpath/@loader_path 形式的參考）
+    local brew_prefix
+    brew_prefix="$(brew --prefix 2>/dev/null || true)"
+    search_dirs[0]="/opt/homebrew/lib"
+    search_dirs[1]="/usr/local/lib"
+    if [ -n "$brew_prefix" ]; then
+        search_dirs[${#search_dirs[@]}]="$brew_prefix/lib"
+    fi
 
     # ===== 遞迴收集所有非系統 dylib（含傳遞依賴）=====
     while [ "$i" -lt "${#queue[@]}" ]; do
         local file="${queue[$i]}"
         i=$((i + 1))
 
-        local line dep real name
+        local file_dir
+        file_dir="$(dirname "$file")"
+
+        local line dep real name src
         while IFS= read -r line; do
             [ -z "$line" ] && continue
             dep="${line%%(*}"
             dep="$(echo "$dep" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
             case "$dep" in
-                /usr/lib/*|/System/*|@executable_path/*|@rpath/*|@loader_path/*|"") continue ;;
+                /usr/lib/*|/System/*|/usr/libexec/*|"") continue ;;
+                @executable_path/*)
+                    # 已被改寫指向 bundle 內（或原本就在 bundle 內）；若檔案缺失則無法再解析
+                    continue
+                    ;;
             esac
+
+            name="$(basename "$dep")"
+
+            # 解析 @rpath/... 與 @loader_path/... 為實際檔案路徑
+            case "$dep" in
+                @rpath/*|@loader_path/*)
+                    src=""
+                    # 1) 先看參照檔案自身的 LC_RPATH（展開 @loader_path/@executable_path）
+                    local rpath
+                    while IFS= read -r rpath; do
+                        [ -z "$rpath" ] && continue
+                        rpath="${rpath//@loader_path/$file_dir}"
+                        rpath="${rpath//@executable_path/$BIN_DIR}"
+                        if [ -f "$rpath/$name" ]; then
+                            src="$rpath/$name"
+                            break
+                        fi
+                    done < <(otool -l "$file" 2>/dev/null \
+                        | awk '/cmd LC_RPATH/{f=1} f && /^[[:space:]]*path /{print $2; f=0}')
+                    # 2) @loader_path 直接看參照檔案所在目錄
+                    if [ -z "$src" ]; then
+                        case "$dep" in
+                            @loader_path/*)
+                                [ -f "$file_dir/$name" ] && src="$file_dir/$name"
+                                ;;
+                        esac
+                    fi
+                    # 3) 後備搜尋目錄
+                    if [ -z "$src" ]; then
+                        local d
+                        for d in "${search_dirs[@]}"; do
+                            if [ -f "$d/$name" ]; then
+                                src="$d/$name"
+                                break
+                            fi
+                        done
+                    fi
+                    if [ -z "$src" ]; then
+                        echo "  [WARN] Unable to resolve dependency $dep (referenced by $(basename "$file"))"
+                        continue
+                    fi
+                    dep="$src"
+                    ;;
+            esac
+
             real="$(realpath "$dep" 2>/dev/null || echo "$dep")"
             # 以「參考名稱」複製（保留 symlink 名稱），執行期才能解析到同一檔名
-            name="$(basename "$dep")"
             if ! printf '%s\n' "${libs[@]}" | grep -qx "$name"; then
                 libs[${#libs[@]}]="$name"
                 cp "$real" "$FRAMEWORKS/$name"
+                search_dirs[${#search_dirs[@]}]="$(dirname "$real")"
                 queue[${#queue[@]}]="$FRAMEWORKS/$name"
             fi
         done < <(otool -L "$file" | sed 1d)
@@ -191,9 +255,11 @@ bundle_dylibs() {
             dep="${line%%(*}"
             dep="$(echo "$dep" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
             case "$dep" in
-                /usr/lib/*|/System/*|@executable_path/*|"") continue ;;
+                /usr/lib/*|/System/*|/usr/libexec/*|"") continue ;;
             esac
             local name="${dep##*/}"
+            # 已指向 bundle 內同一名稱者不需再改寫
+            [ "$dep" = "$PREFIX/$name" ] && continue
             install_name_tool -change "$dep" "$PREFIX/$name" "$file"
         done < <(otool -L "$file" | sed 1d)
     done
@@ -293,7 +359,7 @@ if [ "$(uname)" = "Darwin" ]; then
         [ -e "$file" ] || continue
         otool -L "$file" | sed 1d | awk '{print $1}' | while IFS= read -r dep; do
             case "$dep" in
-                /usr/lib/*|/System/*|@executable_path/*|@rpath/*) ;;
+                /usr/lib/*|/System/*|/usr/libexec/*|@executable_path/*|@rpath/*) ;;
                 /*) echo "$dep" ;;
             esac
         done
