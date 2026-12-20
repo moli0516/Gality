@@ -16,6 +16,7 @@
 #include "../render/WeatherSystem.hpp"
 #include "../render/NineSliceSprite.hpp"
 #include "../render/UItheme.hpp"
+#include "../render/LogicalView.hpp"
 
 using json = nlohmann::json;
 
@@ -431,12 +432,12 @@ private:
 
                 auto bounds = backgroundSprite->getLocalBounds();
                 if (bounds.size.x > 0 && bounds.size.y > 0) {
-                    float scaleX = 1920.0f / bounds.size.x;
-                    float scaleY = 1080.0f / bounds.size.y;
+                    float scaleX = gality::kLogicalWidthF / bounds.size.x;
+                    float scaleY = gality::kLogicalHeightF / bounds.size.y;
                     float scale = std::max(scaleX, scaleY);
                     backgroundSprite->setScale(sf::Vector2f(scale, scale));
                     backgroundSprite->setOrigin(sf::Vector2f(bounds.size.x * 0.5f, bounds.size.y * 0.5f));
-                    backgroundSprite->setPosition(sf::Vector2f(960.0f, 540.0f));
+                    backgroundSprite->setPosition(sf::Vector2f(gality::kLogicalCenterX, gality::kLogicalCenterY));
                 }
                 std::cout << "[TitleMenu] Background loaded: " << backgroundPath << std::endl;
             } else {
@@ -448,7 +449,7 @@ private:
         // ===== Shader =====
         loadCodeRainShader();
         if (codeRainLoaded) {
-            if (!codeRainBuffer.resize(sf::Vector2u(1920, 1080))) {
+            if (!codeRainBuffer.resize(gality::logicalSize())) {
                 std::cerr << "[TitleMenu] Failed to create code rain buffer!" << std::endl;
                 codeRainLoaded = false;
             }
@@ -456,7 +457,7 @@ private:
 
         // ===== 櫻花 =====
         if (sakuraEnabled) {
-            sakuraWeather = std::make_unique<WeatherSystem>(sf::Vector2u(1920, 1080));
+            sakuraWeather = std::make_unique<WeatherSystem>(gality::logicalSize());
             sakuraWeather->setParticleCount(sakuraParticleCount);
             sakuraWeather->setWeather(WeatherType::Sakura);
         } else {
@@ -499,19 +500,19 @@ private:
         float x = 0.0f;
         float y = 0.0f;
         if (cfg.anchor.empty()) {
-            x = (cfg.posX < 0.0f) ? (1920.0f - b.size.x) * 0.5f : cfg.posX;
+            x = (cfg.posX < 0.0f) ? (gality::kLogicalWidthF - b.size.x) * 0.5f : cfg.posX;
             y = cfg.posY;
         } else {
             float ax = 0.0f;
             float ay = 0.0f;
             if (cfg.anchor.rfind("top", 0) == 0) ay = 0.0f;
-            else if (cfg.anchor.rfind("middle", 0) == 0) ay = 540.0f;
-            else if (cfg.anchor.rfind("bottom", 0) == 0) ay = 1080.0f;
+            else if (cfg.anchor.rfind("middle", 0) == 0) ay = gality::kLogicalCenterY;
+            else if (cfg.anchor.rfind("bottom", 0) == 0) ay = gality::kLogicalHeightF;
 
             if (cfg.anchor.size() >= 6 && cfg.anchor.compare(cfg.anchor.size() - 6, 6, "center") == 0) {
-                ax = 960.0f;
+                ax = gality::kLogicalCenterX;
             } else if (cfg.anchor.size() >= 5 && cfg.anchor.compare(cfg.anchor.size() - 5, 5, "right") == 0) {
-                ax = 1920.0f;
+                ax = gality::kLogicalWidthF;
             } else {
                 ax = 0.0f;
             }
@@ -566,7 +567,7 @@ private:
             btn.config = cfg;
             btn.action = cfg.action;
 
-            float x = (cfg.posX < 0.0f) ? (1920.0f - cfg.width) * 0.5f : cfg.posX;
+            float x = (cfg.posX < 0.0f) ? (gality::kLogicalWidthF - cfg.width) * 0.5f : cfg.posX;
 
             btn.shape.setSize(sf::Vector2f(cfg.width, cfg.height));
             btn.shape.setPosition(sf::Vector2f(x, cfg.posY));
@@ -638,14 +639,14 @@ private:
         float baseX = 0.0f;
         if (group.anchor.size() >= 6 &&
             group.anchor.compare(group.anchor.size() - 6, 6, "center") == 0) {
-            baseX = (1920.0f - totalW) * 0.5f;
+            baseX = (gality::kLogicalWidthF - totalW) * 0.5f;
         } else if (group.anchor.size() >= 5 &&
                    group.anchor.compare(group.anchor.size() - 5, 5, "right") == 0) {
-            baseX = 1920.0f - totalW;
+            baseX = gality::kLogicalWidthF - totalW;
         }
         float baseY = 0.0f;
-        if (group.anchor.rfind("middle", 0) == 0) baseY = (1080.0f - totalH) * 0.5f;
-        else if (group.anchor.rfind("bottom", 0) == 0) baseY = 1080.0f - totalH;
+        if (group.anchor.rfind("middle", 0) == 0) baseY = (gality::kLogicalHeightF - totalH) * 0.5f;
+        else if (group.anchor.rfind("bottom", 0) == 0) baseY = gality::kLogicalHeightF - totalH;
         baseX += group.offsetX;
         baseY += group.offsetY;
 
@@ -895,8 +896,8 @@ public:
             float baseScale = 1.0f;
             if (backgroundTexture) {
                 auto sz = backgroundTexture->getSize();
-                float scaleX = 1920.0f / static_cast<float>(sz.x);
-                float scaleY = 1080.0f / static_cast<float>(sz.y);
+                float scaleX = gality::kLogicalWidthF / static_cast<float>(sz.x);
+                float scaleY = gality::kLogicalHeightF / static_cast<float>(sz.y);
                 baseScale = std::max(scaleX, scaleY);
             }
             float zoom = baseScale * (1.0f + phaseZ * kenBurnsConfig.zoomRange);
@@ -905,7 +906,7 @@ public:
             float offsetY = (phaseY - 0.5f) * 2.0f * kenBurnsConfig.panRange;
 
             backgroundSprite->setScale(sf::Vector2f(zoom, zoom));
-            backgroundSprite->setPosition(sf::Vector2f(960.0f + offsetX, 540.0f + offsetY));
+            backgroundSprite->setPosition(sf::Vector2f(gality::kLogicalCenterX + offsetX, gality::kLogicalCenterY + offsetY));
         }
 
         if (sakuraWeather) {
@@ -977,7 +978,7 @@ public:
             codeRainBuffer.display();
 
             codeRainShader.setUniform("u_texture", codeRainBuffer.getTexture());
-            codeRainShader.setUniform("u_resolution", sf::Glsl::Vec2(1920.0f, 1080.0f));
+            codeRainShader.setUniform("u_resolution", sf::Glsl::Vec2(gality::kLogicalWidthF, gality::kLogicalHeightF));
             codeRainShader.setUniform("u_time", kenBurnsTime);
             codeRainShader.setUniform("u_intensity", codeRainConfig.intensity);
             codeRainShader.setUniform("u_color", sf::Glsl::Vec3(
@@ -991,14 +992,14 @@ public:
         } else if (backgroundSprite) {
             target.draw(*backgroundSprite);
         } else {
-            sf::RectangleShape fallback(sf::Vector2f(1920.0f, 1080.0f));
+            sf::RectangleShape fallback(sf::Vector2f(gality::kLogicalWidthF, gality::kLogicalHeightF));
             fallback.setFillColor(sf::Color(40, 45, 60));
             target.draw(fallback);
         }
 
         // Layer 2: 暗色遮罩
         if (darkenAmount > 0) {
-            sf::RectangleShape overlay(sf::Vector2f(1920.0f, 1080.0f));
+            sf::RectangleShape overlay(sf::Vector2f(gality::kLogicalWidthF, gality::kLogicalHeightF));
             overlay.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(darkenAmount)));
             target.draw(overlay);
         }

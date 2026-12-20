@@ -25,6 +25,7 @@
 #include "../render/TitleMenu.hpp"
 #include "../render/NineSliceGeometry.hpp"
 #include "../render/UItheme.hpp"
+#include "../render/LogicalView.hpp"
 #include "ThemeDocument.hpp"
 #include "ThemeWidgets.hpp"
 
@@ -476,7 +477,7 @@ private:
 
     HandleKind hitTestPaddingHandle(sf::Vector2f designPoint, const sf::FloatRect& area) const {
         if (previewDisplayRect.size.x <= 0.0f) return HandleKind::None;
-        const float panelScale = previewDisplayRect.size.x / 1920.0f;
+        const float panelScale = previewDisplayRect.size.x / gality::kLogicalWidthF;
         const float tolerance = 10.0f / std::max(0.01f, panelScale);
         for (const auto& [kind, center] : paddingHandleCenters(area)) {
             if (std::abs(designPoint.x - center.x) <= tolerance &&
@@ -558,7 +559,7 @@ private:
             const float spacing = static_cast<float>(doc.getNumber("choiceUI.spacing", 25.0));
             const float startY = static_cast<float>(doc.getNumber("choiceUI.startY", 200.0));
             const float totalH = 3.0f * h + 2.0f * spacing;
-            g.rect = editorui::makeRect((1920.0f - w) * 0.5f, startY, w, totalH);
+            g.rect = editorui::makeRect((gality::kLogicalWidthF - w) * 0.5f, startY, w, totalH);
         } else if (id == "dialogueButtons") {
             g.valid = true;
             g.movable = false;
@@ -569,7 +570,7 @@ private:
             const float h = static_cast<float>(doc.getNumber("notification.corner.heightWithSubtitle", 95.0));
             const float mx = static_cast<float>(doc.getNumber("notification.corner.marginX", 40.0));
             const float my = static_cast<float>(doc.getNumber("notification.corner.marginY", 40.0));
-            g.rect = editorui::makeRect(1920.0f - w - mx, my, w, h);
+            g.rect = editorui::makeRect(gality::kLogicalWidthF - w - mx, my, w, h);
         }
         return g;
     }
@@ -595,7 +596,7 @@ private:
 
     HandleKind hitTestHandle(sf::Vector2f designPoint, const sf::FloatRect& rect) const {
         if (previewDisplayRect.size.x <= 0.0f) return HandleKind::None;
-        const float panelScale = previewDisplayRect.size.x / 1920.0f;
+        const float panelScale = previewDisplayRect.size.x / gality::kLogicalWidthF;
         const float tolerance = 10.0f / std::max(0.01f, panelScale);
         for (const auto& [kind, center] : handleCenters(rect)) {
             if (std::abs(designPoint.x - center.x) <= tolerance &&
@@ -666,7 +667,7 @@ private:
         } else if (id == "notificationCorner") {
             applyNum("notification.corner.width", minSize(r.size.x));
             applyNum("notification.corner.heightWithSubtitle", minSize(r.size.y));
-            const float marginX = std::max(0.0f, 1920.0f - r.position.x - r.size.x);
+            const float marginX = std::max(0.0f, gality::kLogicalWidthF - r.position.x - r.size.x);
             const float marginY = std::max(0.0f, r.position.y);
             applyNum("notification.corner.marginX", marginX);
             applyNum("notification.corner.marginY", marginY);
@@ -951,7 +952,7 @@ private:
         if (!modalVisible) return;
         computeModalLayout();
         const auto& f = font();
-        editorui::drawRect(target, editorui::makeRect(0.0f, 0.0f, 1920.0f, 1080.0f),
+        editorui::drawRect(target, editorui::makeRect(0.0f, 0.0f, gality::kLogicalWidthF, gality::kLogicalHeightF),
                            sf::Color(0, 0, 0, 155));
         editorui::drawPanel(target, modalPanelRect, sf::Color(18, 21, 30, 252),
                             sf::Color(120, 160, 230, 255));
@@ -988,20 +989,20 @@ private:
     }
 
     void computeLayout() {
-        leftPanel = editorui::makeRect(0.0f, 0.0f, kLeftWidth, 1080.0f - kStatusHeight);
-        rightPanel = editorui::makeRect(1920.0f - kRightWidth, 0.0f, kRightWidth,
-                                        1080.0f - kStatusHeight);
+        leftPanel = editorui::makeRect(0.0f, 0.0f, kLeftWidth, gality::kLogicalHeightF - kStatusHeight);
+        rightPanel = editorui::makeRect(gality::kLogicalWidthF - kRightWidth, 0.0f, kRightWidth,
+                                        gality::kLogicalHeightF - kStatusHeight);
         centerPanel = editorui::makeRect(kLeftWidth, 0.0f,
-                                         1920.0f - kLeftWidth - kRightWidth,
-                                         1080.0f - kStatusHeight);
-        statusPanel = editorui::makeRect(0.0f, 1080.0f - kStatusHeight, 1920.0f, kStatusHeight);
+                                         gality::kLogicalWidthF - kLeftWidth - kRightWidth,
+                                         gality::kLogicalHeightF - kStatusHeight);
+        statusPanel = editorui::makeRect(0.0f, gality::kLogicalHeightF - kStatusHeight, gality::kLogicalWidthF, kStatusHeight);
 
         const float pad = 18.0f;
         sf::FloatRect area = editorui::makeRect(centerPanel.position.x + pad,
                                                 centerPanel.position.y + pad + 26.0f,
                                                 centerPanel.size.x - pad * 2.0f,
                                                 centerPanel.size.y - pad * 2.0f - 26.0f);
-        const float aspect = 1920.0f / 1080.0f;
+        const float aspect = gality::kLogicalWidthF / gality::kLogicalHeightF;
         float w = area.size.x;
         float h = w / aspect;
         if (h > area.size.y) {
@@ -1140,8 +1141,8 @@ private:
             sf::Sprite bg(previewBackgroundTexture);
             const auto size = previewBackgroundTexture.getSize();
             if (size.x > 0 && size.y > 0) {
-                bg.setScale(sf::Vector2f(1920.0f / static_cast<float>(size.x),
-                                         1080.0f / static_cast<float>(size.y)));
+                bg.setScale(sf::Vector2f(gality::kLogicalWidthF / static_cast<float>(size.x),
+                                         gality::kLogicalHeightF / static_cast<float>(size.y)));
                 previewBuffer.draw(bg);
             }
         }
@@ -1324,7 +1325,7 @@ private:
         } else if (selectedElement == "dialogueBox") {
             rows.push_back(makeSection("Dialogue Box"));
             rows.push_back(makeNumber("Pos X", "dialogueBox.posX", 80.0));
-            rows.push_back(makeNumber("Pos Y", "dialogueBox.posY", 1080.0));
+            rows.push_back(makeNumber("Pos Y", "dialogueBox.posY", static_cast<double>(gality::kLogicalHeightF)));
             rows.push_back(makeNumber("Width", "dialogueBox.width", 1760.0, false, 1.0));
             rows.push_back(makeNumber("Height", "dialogueBox.height", 280.0, false, 1.0));
             rows.push_back(makeColor("Background", "dialogueBox.bgColor", {0, 0, 0, 215}));
@@ -2627,8 +2628,8 @@ private:
 
         if (previewBufferReady) {
             sf::Sprite sprite(previewBuffer.getTexture());
-            sprite.setScale(sf::Vector2f(previewDisplayRect.size.x / 1920.0f,
-                                         previewDisplayRect.size.y / 1080.0f));
+            sprite.setScale(sf::Vector2f(previewDisplayRect.size.x / gality::kLogicalWidthF,
+                                         previewDisplayRect.size.y / gality::kLogicalHeightF));
             sprite.setPosition(previewDisplayRect.position);
             target.draw(sprite);
         }
@@ -2959,7 +2960,7 @@ public:
             loadPreviewBackground();
         }
 
-        previewBufferReady = previewBuffer.resize(sf::Vector2u(1920, 1080));
+        previewBufferReady = previewBuffer.resize(gality::logicalSize());
         if (!previewBufferReady) {
             std::cerr << "[UIEditor] Failed to create preview RenderTexture" << std::endl;
             return false;
@@ -3166,7 +3167,7 @@ public:
         }
         validationErrors = doc.validate();
 
-        editorui::drawRect(target, editorui::makeRect(0.0f, 0.0f, 1920.0f, 1080.0f),
+        editorui::drawRect(target, editorui::makeRect(0.0f, 0.0f, gality::kLogicalWidthF, gality::kLogicalHeightF),
                            sf::Color(8, 9, 13, 255));
         drawLeftPanel(target);
         drawPreviewPanel(target);

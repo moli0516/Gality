@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SFML/Graphics.hpp>
+#include "../render/LogicalView.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -30,8 +31,8 @@ inline sf::Vector2f mapPreviewPanelToDesign(sf::Vector2f panelPoint,
     if (displayRect.size.x <= 0.0f || displayRect.size.y <= 0.0f) {
         return sf::Vector2f(0.0f, 0.0f);
     }
-    const float sx = 1920.0f / displayRect.size.x;
-    const float sy = 1080.0f / displayRect.size.y;
+    const float sx = gality::kLogicalWidthF / displayRect.size.x;
+    const float sy = gality::kLogicalHeightF / displayRect.size.y;
     return sf::Vector2f((panelPoint.x - displayRect.position.x) * sx,
                         (panelPoint.y - displayRect.position.y) * sy);
 }
@@ -42,8 +43,8 @@ inline sf::Vector2f mapPreviewDesignToPanel(sf::Vector2f designPoint,
     if (displayRect.size.x <= 0.0f || displayRect.size.y <= 0.0f) {
         return sf::Vector2f(0.0f, 0.0f);
     }
-    const float sx = displayRect.size.x / 1920.0f;
-    const float sy = displayRect.size.y / 1080.0f;
+    const float sx = displayRect.size.x / gality::kLogicalWidthF;
+    const float sy = displayRect.size.y / gality::kLogicalHeightF;
     return sf::Vector2f(displayRect.position.x + designPoint.x * sx,
                         displayRect.position.y + designPoint.y * sy);
 }
@@ -51,8 +52,8 @@ inline sf::Vector2f mapPreviewDesignToPanel(sf::Vector2f designPoint,
 inline sf::FloatRect mapPreviewDesignRectToPanel(const sf::FloatRect& designRect,
                                                  const sf::FloatRect& displayRect) {
     sf::Vector2f topLeft = mapPreviewDesignToPanel(designRect.position, displayRect);
-    sf::Vector2f size(designRect.size.x * displayRect.size.x / 1920.0f,
-                      designRect.size.y * displayRect.size.y / 1080.0f);
+    sf::Vector2f size(designRect.size.x * displayRect.size.x / gality::kLogicalWidthF,
+                      designRect.size.y * displayRect.size.y / gality::kLogicalHeightF);
     return sf::FloatRect(topLeft, size);
 }
 

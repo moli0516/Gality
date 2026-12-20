@@ -8,6 +8,7 @@
 #include <vector>
 #include <unordered_map>
 #include "../core/AssetPack.hpp"
+#include "LogicalView.hpp"
 
 using json = nlohmann::json;
 
@@ -153,7 +154,7 @@ struct NameBoxTextStyle {
 // 對話框樣式
 // ============================================================================
 struct DialogueBoxStyle {
-    float posX = 80.f, posY = 1080.f;
+    float posX = 80.f, posY = gality::kLogicalHeightF;
     float width = 1760.f, height = 280.f;
     sf::Color bgColor{0, 0, 0, 215};
     sf::Color borderColor{255, 255, 255, 100};
@@ -823,7 +824,7 @@ public:
             if (j.contains("dialogueBox")) {
                 const auto& db = j["dialogueBox"];
                 dialogueStyle.posX = db.value("posX", 80.f);
-                dialogueStyle.posY = db.value("posY", 1080.f);
+                dialogueStyle.posY = db.value("posY", gality::kLogicalHeightF);
                 dialogueStyle.width = db.value("width", 1760.f);
                 dialogueStyle.height = db.value("height", 280.f);
                 if (db.contains("bgColor")) dialogueStyle.bgColor = parseColor(db["bgColor"]);

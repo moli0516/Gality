@@ -48,6 +48,9 @@ find_package(nlohmann_json CONFIG REQUIRED)
 # 收集原始碼
 # ============================================================================
 file(GLOB_RECURSE SOURCES "src/*.cpp")
+if (APPLE AND NOT EMSCRIPTEN)
+    list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/core/MacDisplay.mm")
+endif()
 
 # ============================================================================
 # Windows Resources（icon + version info）
@@ -67,6 +70,11 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     SFML::System
     nlohmann_json::nlohmann_json
 )
+
+if (APPLE AND NOT EMSCRIPTEN)
+    find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${APPKIT_FRAMEWORK})
+endif()
 
 # ============================================================================
 # Emscripten 設定

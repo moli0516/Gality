@@ -50,6 +50,8 @@
 #include "render/SettingsUI.hpp"
 #include "render/SaveLoadUI.hpp"
 #include "render/NotificationUI.hpp"
+#include "render/LogicalView.hpp"
+#include "core/NativeDisplay.hpp"
 #include "core/AudioManager.hpp"
 #include "core/SaveManager.hpp"
 #include "core/GalleryProgress.hpp"
@@ -80,37 +82,6 @@ constexpr const char* BUILD_NAME = "PRODUCT";
 #endif
 
 // ============================================================================
-// 邏輯視窗解析度
-// ============================================================================
-static unsigned int LOGICAL_WIDTH = 1920;
-static unsigned int LOGICAL_HEIGHT = 1080;
-
-// ============================================================================
-// Letterbox 視口計算
-// ============================================================================
-sf::View calculateLetterboxView(sf::Vector2u windowSize) {
-    float windowRatio = static_cast<float>(windowSize.x) / static_cast<float>(windowSize.y);
-    float targetRatio = static_cast<float>(LOGICAL_WIDTH) / static_cast<float>(LOGICAL_HEIGHT);
-
-    sf::View view(sf::FloatRect(
-        sf::Vector2f(0.f, 0.f),
-        sf::Vector2f(static_cast<float>(LOGICAL_WIDTH), static_cast<float>(LOGICAL_HEIGHT))
-    ));
-
-    if (windowRatio >= targetRatio) {
-        float viewportWidth = targetRatio / windowRatio;
-        float viewportX = (1.0f - viewportWidth) * 0.5f;
-        view.setViewport(sf::FloatRect(sf::Vector2f(viewportX, 0.0f), sf::Vector2f(viewportWidth, 1.0f)));
-    } else {
-        float viewportHeight = windowRatio / targetRatio;
-        float viewportY = (1.0f - viewportHeight) * 0.5f;
-        view.setViewport(sf::FloatRect(sf::Vector2f(0.0f, viewportY), sf::Vector2f(1.0f, viewportHeight)));
-    }
-
-    return view;
-}
-
-// ============================================================================
 // 時間戳記輔助
 // ============================================================================
 std::string getTimestamp() {
@@ -134,8 +105,10 @@ struct GalityApp {
     // ===== 核心 =====
     sf::RenderWindow window;
     sf::View letterboxView;
+    sf::Vector2u letterboxWindowSize{0, 0};
     sf::RenderTexture sceneBuffer;
     sf::RenderTexture compositeBuffer;
+    sf::RenderTexture logicalFrame;
 
     Blackboard blackboard;
     LRUCache<std::string, std::shared_ptr<sf::Texture>> textureCache;
@@ -185,6 +158,9 @@ struct GalityApp {
     float currentFps = 60.0f;
     bool initialized = false;
     bool isRunning = true;
+    bool appliedFullscreen = false;
+    unsigned int appliedWindowWidth = 0;
+    unsigned int appliedWindowHeight = 0;
 
     GalityApp()
         : window()
@@ -194,8 +170,8 @@ struct GalityApp {
         , textureCache(30)     // ⚠️ 從 50 改為 100
         , executor(blackboard)
         , layerRenderer(textureCache)
-        , weatherSystem(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))
-        , transitionSystem(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))
+        , weatherSystem(gality::logicalSize())
+        , transitionSystem(gality::logicalSize())
     {}
 
     void configureLayeredPartControllers() {
@@ -257,6 +233,55 @@ struct GalityApp {
     }
 
     // ========================================================================
+    // 視窗 / 邏輯視口同步
+    // ========================================================================
+    void refreshLetterboxView(std::optional<sf::Vector2u> size = std::nullopt) {
+        sf::Vector2u windowSize = size ? *size : window.getSize();
+        if (windowSize.x == 0 || windowSize.y == 0 || windowSize == letterboxWindowSize) {
+            return;
+        }
+        letterboxWindowSize = windowSize;
+        letterboxView = gality::calculateLetterboxView(windowSize);
+    }
+
+    void createWindowFromConfig() {
+#ifndef __EMSCRIPTEN__
+        if (ConfigManager::config.window.fullscreen) {
+            const sf::WindowHandle existingHandle =
+                window.isOpen() ? window.getNativeHandle() : sf::WindowHandle{};
+            const gality::DisplayInfo display = gality::displayInfoForWindow(existingHandle);
+            if (display.valid) {
+                window.create(
+                    sf::VideoMode({display.width, display.height}),
+                    "Gality Engine",
+                    sf::Style::None
+                );
+                gality::applyBorderlessFullscreen(window.getNativeHandle(), display);
+            } else {
+                const sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
+                window.create(desktop, "Gality Engine", sf::State::Fullscreen);
+            }
+        } else {
+            const sf::VideoMode mode({
+                ConfigManager::config.window.width,
+                ConfigManager::config.window.height
+            });
+            const auto style = ConfigManager::config.window.resizable
+                ? sf::Style::Default
+                : sf::Style::Close;
+            window.create(mode, "Gality Engine", style);
+        }
+        window.setFramerateLimit(ConfigManager::config.targetFps);
+        window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
+        refreshLetterboxView();
+#endif
+    }
+
+    sf::Vector2f getLogicalMousePosition() const {
+        return window.mapPixelToCoords(sf::Mouse::getPosition(window), letterboxView);
+    }
+
+    // ========================================================================
     // 初始化
     // ========================================================================
     bool initialize() {
@@ -275,43 +300,35 @@ struct GalityApp {
             // ========================================================================
         #ifdef __EMSCRIPTEN__
             window.create(sf::VideoMode({1280, 720}), "Gality Engine");
-        #else
-            if (ConfigManager::config.window.fullscreen) {
-                sf::VideoMode mode({
-                    ConfigManager::config.window.width,
-                    ConfigManager::config.window.height
-                });
-                window.create(mode, "Gality Engine", sf::State::Fullscreen);
-            } else {
-                sf::VideoMode mode({
-                    ConfigManager::config.window.width,
-                    ConfigManager::config.window.height
-                });
-                auto style = ConfigManager::config.window.resizable
-                    ? sf::Style::Default
-                    : sf::Style::Close;
-                window.create(mode, "Gality Engine", style);
-            }
-        #endif
-
             window.setFramerateLimit(ConfigManager::config.targetFps);
             window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
+            refreshLetterboxView();
+        #else
+            createWindowFromConfig();
+        #endif
+            appliedFullscreen = ConfigManager::config.window.fullscreen;
+            appliedWindowWidth = ConfigManager::config.window.width;
+            appliedWindowHeight = ConfigManager::config.window.height;
 
             applyAppConfig();
-
-            letterboxView = calculateLetterboxView(window.getSize());
 
         // ====================================================================
         // 3. RenderTexture
         // ====================================================================
-        if (!sceneBuffer.resize(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))) {
+        if (!sceneBuffer.resize(gality::logicalSize())) {
             std::cerr << "[Boot Error] Failed to create sceneBuffer!" << std::endl;
             return false;
         }
-        if (!compositeBuffer.resize(sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT))) {
+        if (!compositeBuffer.resize(gality::logicalSize())) {
             std::cerr << "[Boot Error] Failed to create compositeBuffer!" << std::endl;
             return false;
         }
+        if (!logicalFrame.resize(gality::logicalSize())) {
+            std::cerr << "[Boot Error] Failed to create logicalFrame!" << std::endl;
+            return false;
+        }
+        logicalFrame.clear(windowBgColor);
+        logicalFrame.display();
 
 
         // 3. 目錄
@@ -506,13 +523,13 @@ struct GalityApp {
         });
 
         dialogueBox.setSaveCallback([this]() {
-            saveLoadUI.open(SaveLoadMode::Save, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
+            saveLoadUI.open(SaveLoadMode::Save, gality::logicalSize(),
                             [this](int slot) { saveToSlot(slot); },
                             [this](int slot) { loadFromSlot(slot); });
         });
 
         dialogueBox.setLoadCallback([this]() {
-            saveLoadUI.open(SaveLoadMode::Load, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
+            saveLoadUI.open(SaveLoadMode::Load, gality::logicalSize(),
                             [this](int slot) { saveToSlot(slot); },
                             [this](int slot) { loadFromSlot(slot); });
         });
@@ -563,7 +580,7 @@ struct GalityApp {
         });
 
         titleMenu.registerAction("load", [this]() {
-            saveLoadUI.open(SaveLoadMode::Load, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
+            saveLoadUI.open(SaveLoadMode::Load, gality::logicalSize(),
                             [this](int slot) { saveToSlot(slot); },
                             [this](int slot) { loadFromSlot(slot); });
         });
@@ -604,17 +621,15 @@ struct GalityApp {
         try {
             fs::create_directories(ResourcePath::writable("screenshots"));
 
-            sf::Texture screenshot;
-            auto winSize = window.getSize();
-            if (!screenshot.resize(winSize)) {
-                std::cerr << "[Screenshot] Failed to create texture!" << std::endl;
+            const sf::Vector2u frameSize = logicalFrame.getSize();
+            if (frameSize.x == 0 || frameSize.y == 0) {
+                std::cerr << "[Screenshot] Logical frame is not ready!" << std::endl;
                 return;
             }
-            screenshot.update(window);
 
             std::string filename = ResourcePath::writableStr("screenshots/" + getTimestamp() + ".png");
 
-            if (screenshot.copyToImage().saveToFile(filename)) {
+            if (logicalFrame.getTexture().copyToImage().saveToFile(filename)) {
                 fs::path fullPath = fs::absolute(filename);
                 std::cout << "[Screenshot] Saved: " << fullPath.string() << std::endl;
             } else {
@@ -742,7 +757,7 @@ struct GalityApp {
                     transitionSystem.start(sceneBuffer, maskName, dur, 0.15f);
                 }
 
-                layerRenderer.setBackground(currentNode->bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
+                layerRenderer.setBackground(currentNode->bgImagePath, gality::logicalSize());
                 previousBgPath = currentNode->bgImagePath;
             } else if (currentNode->bgImagePath.empty()) {
                 layerRenderer.setBackground("");
@@ -762,7 +777,7 @@ struct GalityApp {
                 } else {
                     layerRenderer.setCG(
                         currentNode->cgImagePath,
-                        sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT)
+                        gality::logicalSize()
                     );
                     // 記錄解鎖（存進 intFlags，會隨存檔保存）
                     std::string unlockKey = "cg_unlocked_" + currentNode->cgImagePath;
@@ -846,7 +861,7 @@ struct GalityApp {
                 executor.jumpToNode(nodeIndexMap[snapshot.currentNodeId]);
 
                 previousBgPath = snapshot.bgImagePath;
-                layerRenderer.setBackground(snapshot.bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
+                layerRenderer.setBackground(snapshot.bgImagePath, gality::logicalSize());
                 characterStage.setMode(ScriptLoader::charPersistenceMode);
                 characterStage.restore(snapshot.slotTextures, snapshot.slotParts, snapshot.activeSlot);
                 lastSyncedNodeId = snapshot.currentNodeId;
@@ -860,7 +875,7 @@ struct GalityApp {
                 if (!snapshot.cgImagePath.empty()) {
                     layerRenderer.setCG(
                         snapshot.cgImagePath,
-                        sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT)
+                        gality::logicalSize()
                     );
                 } else {
                     layerRenderer.setCG("");
@@ -934,37 +949,21 @@ struct GalityApp {
         // ====================================================================
         // 1. 視窗模式切換（需要重建 sf::RenderWindow）
         // ====================================================================
-        static bool lastFullscreen = ConfigManager::config.window.fullscreen;
-        static unsigned int lastW = ConfigManager::config.window.width;
-        static unsigned int lastH = ConfigManager::config.window.height;
-
         bool needRecreate =
-            (lastFullscreen != ConfigManager::config.window.fullscreen) ||
-            (lastW != ConfigManager::config.window.width) ||
-            (lastH != ConfigManager::config.window.height);
+            (appliedFullscreen != ConfigManager::config.window.fullscreen) ||
+            (appliedWindowWidth != ConfigManager::config.window.width) ||
+            (appliedWindowHeight != ConfigManager::config.window.height);
 
         if (needRecreate) {
-            lastFullscreen = ConfigManager::config.window.fullscreen;
-            lastW = ConfigManager::config.window.width;
-            lastH = ConfigManager::config.window.height;
+            appliedFullscreen = ConfigManager::config.window.fullscreen;
+            appliedWindowWidth = ConfigManager::config.window.width;
+            appliedWindowHeight = ConfigManager::config.window.height;
 
 #ifndef __EMSCRIPTEN__
-            if (ConfigManager::config.window.fullscreen) {
-                sf::VideoMode mode({
-                    ConfigManager::config.window.width,
-                    ConfigManager::config.window.height
-                });
-                window.create(mode, "Gality Engine", sf::State::Fullscreen);
-            } else {
-                sf::VideoMode mode({
-                    ConfigManager::config.window.width,
-                    ConfigManager::config.window.height
-                });
-                auto style = ConfigManager::config.window.resizable
-                    ? sf::Style::Default
-                    : sf::Style::Close;
-                window.create(mode, "Gality Engine", style);
-            }
+            createWindowFromConfig();
+#else
+            window.setFramerateLimit(ConfigManager::config.targetFps);
+            window.setVerticalSyncEnabled(ConfigManager::config.enableVsync);
 #endif
         } else {
             // 沒重建視窗也要更新 FPS / Vsync
@@ -1073,7 +1072,7 @@ struct GalityApp {
         dialogueBox.resetModes();
 
         previousBgPath = snapshot.bgImagePath;
-        layerRenderer.setBackground(snapshot.bgImagePath, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
+        layerRenderer.setBackground(snapshot.bgImagePath, gality::logicalSize());
         characterStage.setMode(ScriptLoader::charPersistenceMode);
         characterStage.restore(snapshot.slotTextures, snapshot.slotParts, snapshot.activeSlot);
         lastSyncedNodeId.clear();
@@ -1087,7 +1086,7 @@ struct GalityApp {
         if (!snapshot.cgImagePath.empty()) {
             layerRenderer.setCG(
                 snapshot.cgImagePath,
-                sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT)
+                gality::logicalSize()
             );
         } else {
             layerRenderer.setCG("");
@@ -1126,6 +1125,8 @@ struct GalityApp {
     // 事件處理
     // ========================================================================
     void handleEvents() {
+        refreshLetterboxView();
+
         while (const auto event = window.pollEvent()) {
             // ===== 視窗關閉 =====
             if (event->is<sf::Event::Closed>()) {
@@ -1144,13 +1145,11 @@ struct GalityApp {
 
             // ===== Resize =====
             if (const auto* resizeEvt = event->getIf<sf::Event::Resized>()) {
-                letterboxView = calculateLetterboxView(resizeEvt->size);
-                settingsUI.onResize(resizeEvt->size);
+                refreshLetterboxView(resizeEvt->size);
             }
 
             // 邏輯滑鼠座標
-            sf::Vector2i pixelMousePos = sf::Mouse::getPosition(window);
-            sf::Vector2f logicalMousePosF = window.mapPixelToCoords(pixelMousePos, letterboxView);
+            sf::Vector2f logicalMousePosF = getLogicalMousePosition();
             sf::Vector2i logicalMousePosI(
                 static_cast<int>(logicalMousePosF.x),
                 static_cast<int>(logicalMousePosF.y)
@@ -1219,7 +1218,7 @@ struct GalityApp {
 
                 // ⚠️ 快速存檔
                 if (InputBinding::matches("quickSave", keyBtn->code)) {
-                    saveLoadUI.open(SaveLoadMode::Save, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
+                    saveLoadUI.open(SaveLoadMode::Save, gality::logicalSize(),
                                     [this](int slot) { saveToSlot(slot); },
                                     [this](int slot) { loadFromSlot(slot); });
                     continue;
@@ -1227,7 +1226,7 @@ struct GalityApp {
 
                 // ⚠️ 快速讀檔
                 if (InputBinding::matches("quickLoad", keyBtn->code)) {
-                    saveLoadUI.open(SaveLoadMode::Load, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT),
+                    saveLoadUI.open(SaveLoadMode::Load, gality::logicalSize(),
                                     [this](int slot) { saveToSlot(slot); },
                                     [this](int slot) { loadFromSlot(slot); });
                     continue;
@@ -1360,7 +1359,7 @@ struct GalityApp {
             // NodeGraphViewer
             // =================================================================
             if (nodeGraphViewer.getIsVisible()) {
-                nodeGraphViewer.handleEvent(*event, window);
+                nodeGraphViewer.handleEvent(*event, logicalMousePosI);
                 if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
                     if (keyBtn->code == sf::Keyboard::Key::Escape) {
                         nodeGraphViewer.toggle();
@@ -1677,7 +1676,7 @@ struct GalityApp {
         } else {
             postFX.setBlur(shouldBlur ? 3.5f : 0.0f);
         }
-        postFX.update(deltaTime, sf::Vector2u(LOGICAL_WIDTH, LOGICAL_HEIGHT));
+        postFX.update(deltaTime, gality::logicalSize());
         dialogueBox.update();
         updateLayeredPartControllers(deltaTime);
 
@@ -1713,28 +1712,33 @@ struct GalityApp {
         transitionSystem.draw(compositeBuffer, sceneBuffer);
         compositeBuffer.display();
 
-        window.clear(windowBgColor);
-        window.setView(letterboxView);
+        logicalFrame.setView(logicalFrame.getDefaultView());
+        logicalFrame.clear(windowBgColor);
+        postFX.applyAndDraw(logicalFrame, compositeBuffer);
 
-        postFX.applyAndDraw(window, compositeBuffer);
-
-        titleMenu.draw(window);
-        saveLoadUI.draw(window);
-        backlogUI.draw(window);
-        settingsUI.draw(window);
-        galleryUI.draw(window);   
-        notificationUI.draw(window);
+        titleMenu.draw(logicalFrame);
+        saveLoadUI.draw(logicalFrame);
+        backlogUI.draw(logicalFrame);
+        settingsUI.draw(logicalFrame);
+        galleryUI.draw(logicalFrame);
+        notificationUI.draw(logicalFrame);
 
 #ifdef GALITY_DEV_BUILD
-        debugOverlay.draw(window, blackboard, executor, nodeIndexMap, currentFps);
-        nodeGraphViewer.draw(window, nodeIndexMap, executor, [this]() {
+        debugOverlay.draw(logicalFrame, blackboard, executor, nodeIndexMap, currentFps);
+        nodeGraphViewer.draw(logicalFrame, nodeIndexMap, executor, [this]() {
             syncCurrentNodeState(false, false);
         });
         if (themeEditor && themeEditor->isVisible()) {
-            themeEditor->draw(window);
+            themeEditor->draw(logicalFrame);
         }
 #endif
 
+        logicalFrame.display();
+
+        window.clear(windowBgColor);
+        window.setView(letterboxView);
+        sf::Sprite logicalFrameSprite(logicalFrame.getTexture());
+        window.draw(logicalFrameSprite);
         window.display();
     }
 
@@ -1784,16 +1788,6 @@ struct GalityApp {
             autoSaveTimer = 0.0f;
         }
         render();
-    }
-
-    unsigned int getLogicalWidth() const {
-        int scale = std::max(1, ConfigManager::config.renderScale);
-        return 1920u * static_cast<unsigned int>(scale);
-    }
-
-    unsigned int getLogicalHeight() const {
-        int scale = std::max(1, ConfigManager::config.renderScale);
-        return 1080u * static_cast<unsigned int>(scale);
     }
 
     // ========================================================================

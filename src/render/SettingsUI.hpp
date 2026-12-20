@@ -13,6 +13,7 @@
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
 #include "../core/LocalizationManager.hpp"
+#include "LogicalView.hpp"
 
 class SettingsUI {
 public:
@@ -132,7 +133,6 @@ private:
     ActionButton confirmYesBtn;
     ActionButton confirmNoBtn;
 
-    sf::Vector2u currentWindowSize{1920, 1080};
     std::function<void()> onExitCallback;
     std::function<void()> returnToTitleCallback;
 
@@ -387,8 +387,8 @@ private:
     // ⚠️ 統一的垂直排版：cursorY 依序往下推
     // ========================================================================
     void recalculateLayout() {
-        float winW = static_cast<float>(currentWindowSize.x);
-        float winH = static_cast<float>(currentWindowSize.y);
+        const float winW = static_cast<float>(gality::kLogicalWidth);
+        const float winH = static_cast<float>(gality::kLogicalHeight);
 
         backgroundDim.setSize(sf::Vector2f(winW, winH));
         backgroundDim.setFillColor(sf::Color(0, 0, 0, 200));
@@ -700,11 +700,6 @@ public:
     void toggle() { setVisible(!isVisible); }
     bool getIsVisible() const { return isVisible; }
     bool getConfirmVisible() const { return confirmVisible; }
-
-    void onResize(const sf::Vector2u& newSize) {
-        currentWindowSize = newSize;
-        recalculateLayout();
-    }
 
     // ⚠️ 滾輪
     void handleScroll(float delta) {
@@ -1220,8 +1215,8 @@ public:
         // ===== Confirm Dialog =====
         if (confirmVisible) {
             sf::RectangleShape overlay(sf::Vector2f(
-                static_cast<float>(target.getSize().x),
-                static_cast<float>(target.getSize().y)
+                static_cast<float>(gality::kLogicalWidth),
+                static_cast<float>(gality::kLogicalHeight)
             ));
             overlay.setFillColor(sf::Color(0, 0, 0, 150));
             target.draw(overlay);

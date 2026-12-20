@@ -14,6 +14,7 @@
 #include "../core/AssetPack.hpp"
 #include "../story/StoryExecutor.hpp"
 #include "../story/StoryNode.hpp"
+#include "LogicalView.hpp"
 
 class DebugOverlay {
 public:
@@ -160,7 +161,7 @@ public:
         if (!hasFont) {
             std::cerr << "[DebugOverlay] Failed to get font from FontManager!" << std::endl;
         } else {
-            updateLayout(sf::Vector2u(1920, 1080));
+            updateLayout(gality::logicalSize());
         }
         return hasFont;
     }
@@ -557,7 +558,7 @@ public:
                << "  Target Refresh Rate : 60.0 FPS\n"
                << "  Current Framerate   : " << std::fixed << std::setprecision(1) << fps << " FPS\n"
                << "  Frame Latency       : " << std::setprecision(3) << (fps > 0.0f ? 1000.0f / fps : 0.0f) << " ms\n"
-               << "  Viewport Dimensions : 1920 x 1080 (Logical)\n\n"
+               << "  Viewport Dimensions : " << gality::kLogicalWidth << " x " << gality::kLogicalHeight << " (Logical)\n\n"
                << "  Rendering Pipeline  :\n"
                << "    - Dual-Buffer Offscreen Compositor\n"
                << "    - Easing Grayscale Transition Masking\n"

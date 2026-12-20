@@ -16,6 +16,7 @@
 #include "../story/StoryExecutor.hpp"
 #include "../core/AssetPack.hpp"
 #include "../core/FontManager.hpp"
+#include "LogicalView.hpp"
 
 class NodeGraphViewer {
 private:
@@ -457,7 +458,7 @@ public:
         }
     }
 
-    void handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
+    void handleEvent(const sf::Event& event, const sf::Vector2i& logicalMousePos) {
         if (!isVisible) return;
 
         if (activeField != EditField::None) {
@@ -472,7 +473,7 @@ public:
         if (const auto* mouseBtn = event.getIf<sf::Event::MouseButtonPressed>()) {
             if (mouseBtn->button == sf::Mouse::Button::Right) {
                 isPanning = true;
-                panStartMousePos = sf::Mouse::getPosition(window);
+                panStartMousePos = logicalMousePos;
             }
         }
         if (const auto* mouseRel = event.getIf<sf::Event::MouseButtonReleased>()) {
@@ -482,11 +483,10 @@ public:
         }
         if (event.is<sf::Event::MouseMoved>()) {
             if (isPanning) {
-                sf::Vector2i currentPos = sf::Mouse::getPosition(window);
-                sf::Vector2i delta = currentPos - panStartMousePos;
+                const sf::Vector2i delta = logicalMousePos - panStartMousePos;
                 viewOffset.x += static_cast<float>(delta.x);
                 viewOffset.y += static_cast<float>(delta.y);
-                panStartMousePos = currentPos;
+                panStartMousePos = logicalMousePos;
             }
         }
 
@@ -517,7 +517,7 @@ public:
             }
             if (keyBtn->code == sf::Keyboard::Key::F) {
                 if (!cachedCurrentNodeId.empty()) {
-                    centerOnNode(cachedCurrentNodeId, window.getSize());
+                    centerOnNode(cachedCurrentNodeId, gality::logicalSize());
                 }
             }
 
@@ -543,7 +543,7 @@ public:
     {
         if (!isVisible || !hasFont || !fontPtr) return;
 
-        sf::Vector2f targetSize(static_cast<float>(target.getSize().x), static_cast<float>(target.getSize().y));
+        const sf::Vector2f targetSize(static_cast<float>(gality::kLogicalWidth), static_cast<float>(gality::kLogicalHeight));
 
         // 全螢幕遮罩
         sf::RectangleShape modalOverlay(targetSize);
@@ -561,7 +561,7 @@ public:
 
         if (needsLayout || nodePositions.empty()) {
             computeTreeLayout(nodeRegistry, cachedCurrentNodeId);
-            centerOnNode(cachedCurrentNodeId, target.getSize());
+            centerOnNode(cachedCurrentNodeId, gality::logicalSize());
         }
 
         if (!pathHighlightTarget.empty() && !cachedCurrentNodeId.empty()) {
@@ -732,7 +732,7 @@ public:
                        const std::unordered_map<std::string, std::shared_ptr<StoryNode>>& nodeRegistry,
                        std::function<void()>& onNodeJumped)
     {
-        sf::Vector2f targetSize(static_cast<float>(target.getSize().x), static_cast<float>(target.getSize().y));
+        const sf::Vector2f targetSize(static_cast<float>(gality::kLogicalWidth), static_cast<float>(gality::kLogicalHeight));
 
         float inspectorW = 350.0f;
         float inspectorX = targetSize.x - inspectorW;
@@ -802,7 +802,7 @@ public:
     // 繪製 HUD
     // ========================================================================
     void drawHUD(sf::RenderTarget& target) {
-        sf::Vector2f targetSize(static_cast<float>(target.getSize().x), static_cast<float>(target.getSize().y));
+        const sf::Vector2f targetSize(static_cast<float>(gality::kLogicalWidth), static_cast<float>(gality::kLogicalHeight));
 
         // 頂部狀態列
         sf::RectangleShape hudBar(sf::Vector2f(targetSize.x, 42.0f));

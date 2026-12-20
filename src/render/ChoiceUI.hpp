@@ -10,6 +10,7 @@
 #include "../core/FontManager.hpp"
 #include "UITheme.hpp"
 #include "NineSliceSprite.hpp"
+#include "LogicalView.hpp"
 
 struct OptionButton {
     sf::RectangleShape shape;
@@ -99,7 +100,7 @@ public:
         for (size_t i = 0; i < options.size(); ++i) {
             OptionButton btn(*fontPtr);
 
-            float posX = (1920.f - style.width) * 0.5f;
+            float posX = (gality::kLogicalWidthF - style.width) * 0.5f;
             float posY = style.startY + static_cast<float>(i) * (style.height + style.spacing);
 
             // 九宮格
