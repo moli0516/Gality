@@ -733,6 +733,8 @@ overlay: assets/characters/senior_blush.png
 - Use `blink_left` / `blink_center` / `blink_right` (and the matching
   `mouth_*` / `overlay_*` names) for explicit slots.
 - Part PNGs must be transparent and the same dimensions as the base sprite.
+- The compiler rejects missing part files. The runtime fallback to the base
+  sprite only applies if a part fails to load after compilation.
 - Draw order per slot: base → overlay → mouth → blink.
 - Parts persist between nodes like `char_*` directives.
 - Changing or removing a slot's base character clears that slot's parts unless

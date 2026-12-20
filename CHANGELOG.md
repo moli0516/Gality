@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Fixed — Clean Clone Build & CI
+
+- **Tracked placeholder character parts** — the four part PNGs referenced by
+  `main_story_multi.gality` (`senior_normal_blink`,
+  `senior_normal_mouth_open`, `junior_normal_blink`,
+  `junior_normal_mouth_open`) are now tiny tracked placeholders. A clean clone
+  can compile the story without local art; other character art stays ignored.
+- **Clean-clone validation** — `validate_ignore.json` lists the intentionally
+  untracked media resources so `validate_script.py` passes on a fresh checkout
+  while still checking script structure and part files.
+- **Font-less test runs** — C++ UI tests fall back to a system Unicode font when
+  the untracked `assets/fonts/font.ttf` is absent.
+- **CI** — `.github/workflows/ci.yml` runs Python compile/validate/tests on
+  Ubuntu and the macOS build, app bundle verification, and C++ regression tests.
+
 ### Changed — Character Slot Persistence
 
 - **`char_*` directives now persist across nodes** — unspecified slots stay on
@@ -32,7 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a base character clears that slot's parts unless re-specified in the same node
 - **Rendering** — transparent part PNGs share the base sprite scale, position,
   bottom alignment and active/inactive dimming with draw order base → overlay →
-  mouth → blink; missing part files log once and fall back to the base sprite
+  mouth → blink; at runtime, missing part files log once and fall back to the
+  base sprite (the compiler rejects missing part files before runtime)
 - **Blink controller** — per-slot randomized intervals and closed-frame duration,
   seeded deterministic mode for tests, paused during transitions
 - **Mouth controller** — typewriter/voice driven open-close toggling for the
