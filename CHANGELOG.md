@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Added — FX Registry
+
+- **`FXBase` / `FXRegistry` / `FXChain`** — abstract effect interface, Meyers
+  singleton factory registry with clear duplicate-name rejection, and an
+  ordered chain that ping-pongs between two reusable logical-size
+  `RenderTexture`s (no per-frame allocation). Effects render in logical
+  1920×1080 coordinates and never use the window size.
+- **Auto-registration** — `REGISTER_FX(ClassName, "name")` uses an inline
+  variable for static-init-order safety; CMake globs `src/fx/*.hpp` into a
+  generated `fx_modules.hpp` so adding a module needs no engine/source edit.
+- **Example modules** — `vignette`, `film_grain`, `crt`,
+  `chromatic_aberration`, and `color_tint` (tint/sepia) as header-only modules
+  with embedded GLSL 1.20 shaders and pass-through fallback.
+- **DSL** — node attribute `fx: <name> | key=value, key=value` plus
+  `fx: clear` / `fx: none`; the compiler validates names/parameters,
+  `validate_script.py` warns about unknown names, and the runtime logs and
+  ignores unknown effects without crashing.
+- **Persistence** — active FX chain is stored in `SaveSnapshot` / saves under
+  `"fx"`; old saves without the field still load; rollback restores FX state;
+  new game/return-to-title clears the chain.
+- **Accessibility** — motion/flash effects honor `reduceMotion` (freeze
+  animation/flicker) and share `screenShakeScale` helpers.
+- **Tests/docs** — `tests/fx_registry.cpp`, `devtools/tests/test_fx_dsl.py`,
+  CI macOS job updated; new [FX Registry](docs/fx_registry.md) guide plus
+  Script Language, Roadmap and Changelog updates.
+
 ### Fixed — Clean Clone Build & CI
 
 - **Tracked placeholder character parts** — the four part PNGs referenced by

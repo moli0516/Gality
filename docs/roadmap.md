@@ -124,11 +124,11 @@ overlay: assets/characters/senior_blush.png
 See the [Character Guide](character_guide.md#10-layered-character-parts) and
 [Script Language](script_language.md#layered-character-parts-blink-mouth-overlay).
 
-#### FX Registry (Deferred to v0.5.0)
+#### FX Registry (Deferred to v0.5.0 — Implemented)
 - User-defined C++ `.hpp` modules for custom effects
 
-**Status**: Designed but not implemented. Postponed to v0.5.0 due to
-scope.
+**Status**: Deferred from v0.4.0 and implemented in v0.5.0. See
+[FX Registry](fx_registry.md).
 
 ---
 
@@ -154,12 +154,22 @@ will too.
 - Windows / macOS / Linux binaries on every release
 - Automated testing
 
-#### FX Registry
-- `FXBase` abstract class
-- `FXRegistry` singleton
-- Auto-registration via `REGISTER_FX` macro
-- User-defined `.hpp` modules in `src/fx/`
-- 3-5 example FX modules
+#### ✅ FX Registry (Implemented)
+- `FXBase` abstract class with `name`, parameter set, `start`, `update`,
+  `isActive`, `apply`, `stop`
+- `FXRegistry` Meyers singleton with factories, name listing and duplicate
+  rejection
+- Auto-registration via `REGISTER_FX` (inline variable, static-init-order safe)
+- User-defined header-only `.hpp` modules in `src/fx/`, auto-collected by a
+  CMake glob into a generated include file — no engine edit required
+- Persistent ordered `FXChain` with reusable logical-size ping-pong buffers
+- 5 example modules: `vignette`, `film_grain`, `crt`,
+  `chromatic_aberration`, `color_tint`/sepia
+- DSL `fx: <name> | key=value` plus `fx: clear` / `fx: none`
+- Save/load/rollback persistence with old-save compatibility
+- `reduceMotion` / `screenShakeScale` accessibility support
+- Compiler validation, validator warnings and runtime warnings for unknown FX
+- Docs: [FX Registry](fx_registry.md)
 
 #### Steam Preparation
 - Steam SDK integration layer
