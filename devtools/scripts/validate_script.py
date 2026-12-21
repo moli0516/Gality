@@ -28,6 +28,7 @@ Configuration:
 """
 
 import json
+import re
 import sys
 import argparse
 from collections import deque
@@ -202,6 +203,53 @@ def check_resources(node, project_root, ignore_resources=None):
             missing.append((key, val))
 
     return missing
+
+
+# ============================================================================
+# FX Registry checks
+# ============================================================================
+
+FX_REGISTER_PATTERN = re.compile(
+    r'REGISTER_FX\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*"([^"]+)"\s*\)'
+)
+
+
+def load_known_fx_names(fx_dir="src/fx"):
+    """Scan src/fx/*.hpp for REGISTER_FX(Class, "name") declarations."""
+    names = set()
+    root = Path(fx_dir)
+    if not root.exists() or not root.is_dir():
+        return names
+    for header in sorted(root.glob("*.hpp")):
+        try:
+            text = header.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for match in FX_REGISTER_PATTERN.finditer(text):
+            names.add(match.group(1))
+    return names
+
+
+def find_unknown_fx_directives(data, known_names):
+    """Return (node_id, fx_name) for directives not matching known module names.
+
+    The compiler cannot see C++ registrations, and the engine warns at
+    runtime; validate_script scans src/fx/*.hpp so authors get an early hint.
+    """
+    unknown = []
+    if not known_names:
+        return unknown
+    for node in data.get("nodes", []):
+        raw = node.get("fx", "")
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        value = raw.strip()
+        if value.lower() in ("clear", "none"):
+            continue
+        name = value.split("|", 1)[0].strip()
+        if name and name not in known_names:
+            unknown.append((node.get("id", "?"), name))
+    return unknown
 
 
 # ============================================================================
@@ -442,6 +490,23 @@ Configuration file (optional):
                 print(f"  ... and {len(missing_map) - 10} more nodes")
         elif not args.quiet:
             print("[OK] All resource references valid")
+
+    if not args.quiet:
+        print()
+
+    # ========================================================================
+    # 6. FX Registry references (warn only; runtime ignores unknown names)
+    # ========================================================================
+    known_fx = load_known_fx_names()
+    unknown_fx = find_unknown_fx_directives(data, known_fx)
+    if unknown_fx:
+        print(f"[WARN] {len(unknown_fx)} unknown FX name(s):")
+        for node_id, name in unknown_fx[:20]:
+            print(f"  - {node_id}: fx = {name}")
+        if len(unknown_fx) > 20:
+            print(f"  ... and {len(unknown_fx) - 20} more")
+    elif not args.quiet and known_fx:
+        print("[OK] All FX directives reference registered modules")
 
     if not args.quiet:
         print()

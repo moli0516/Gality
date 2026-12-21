@@ -3,6 +3,59 @@ import json
 import os
 import sys
 
+FX_NAME_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]*$')
+FX_PARAM_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+
+
+def normalize_fx_directive(value: str) -> str:
+    """Validate and normalize an `fx:` attribute value.
+
+    Accepted forms:
+      fx: vignette
+      fx: vignette | strength=0.4, radius=0.8
+      fx: clear / fx: none
+
+    Raises ValueError on malformed names or parameters.
+    """
+    value = value.strip()
+    if not value:
+        return ""
+    if value.lower() in ("clear", "none"):
+        return "clear"
+
+    if "|" in value:
+        name_part, params_part = value.split("|", 1)
+    else:
+        name_part, params_part = value, ""
+
+    name = name_part.strip()
+    if not FX_NAME_PATTERN.match(name):
+        raise ValueError(f"Invalid FX name '{name}'")
+
+    normalized_params = []
+    if params_part.strip():
+        for raw_param in params_part.split(","):
+            item = raw_param.strip()
+            if not item:
+                raise ValueError("Empty FX parameter")
+            if "=" not in item:
+                raise ValueError(
+                    f"Invalid FX parameter '{item}' (expected key=value)"
+                )
+            key, val = item.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"')
+            if not FX_PARAM_KEY_PATTERN.match(key):
+                raise ValueError(f"Invalid FX parameter key '{key}'")
+            if not val:
+                raise ValueError(f"Empty value for FX parameter '{key}'")
+            normalized_params.append(f"{key}={val}")
+
+    if normalized_params:
+        return f"{name} | " + ", ".join(normalized_params)
+    return name
+
+
 class GalityCompiler:
     def __init__(self):
         self.nodes = []
@@ -68,6 +121,7 @@ class GalityCompiler:
                     "text": "",
                     "bg": "",
                     "cg": "",
+                    "fx": "",
                     "notify": "",
                     "bgm": "",
                     "cv": "",
@@ -135,7 +189,7 @@ class GalityCompiler:
             # 7. 解析單行屬性 key: value
             # 嚴格匹配白名單屬性，避免把角色名冒號誤判為屬性
             attr_match = re.match(
-                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|blink|mouth|overlay|blink_left|blink_center|blink_right|mouth_left|mouth_center|mouth_right|overlay_left|overlay_center|overlay_right|cg|notify|no_skip|wait)\s*[:=]\s*(.*)$',
+                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|blink|mouth|overlay|blink_left|blink_center|blink_right|mouth_left|mouth_center|mouth_right|overlay_left|overlay_center|overlay_right|cg|fx|notify|no_skip|wait)\s*[:=]\s*(.*)$',
                 line
             )
             if attr_match:
@@ -146,6 +200,8 @@ class GalityCompiler:
                     current_node["bg"] = val
                 elif key == "cg":
                     current_node["cg"] = val
+                elif key == "fx":
+                    current_node["fx"] = normalize_fx_directive(val)
                 elif key == "notify":
                     current_node["notify"] = val
                 elif key == "bgm":
@@ -250,7 +306,11 @@ def main():
         source_code = f.read()
 
     compiler = GalityCompiler()
-    result = compiler.compile(source_code)
+    try:
+        result = compiler.compile(source_code)
+    except ValueError as e:
+        print(f"[GalityCompiler] Error: {e}")
+        return 1
 
     missing = validate_part_files(result)
     if missing:

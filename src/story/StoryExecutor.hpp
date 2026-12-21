@@ -66,6 +66,17 @@ public:
                                 std::optional<CharSlot> activeSlot,
                                 const std::string& weather,
                                 const std::string& bgm) {
+        updatePresentationState(bg, cg, slots, parts, activeSlot, weather, bgm, {});
+    }
+
+    void updatePresentationState(const std::string& bg,
+                                const std::string& cg,
+                                const std::map<CharSlot, std::string>& slots,
+                                const std::map<CharSlot, CharacterParts>& parts,
+                                std::optional<CharSlot> activeSlot,
+                                const std::string& weather,
+                                const std::string& bgm,
+                                const std::vector<FXState>& fxStates) {
         currentPresentationState.bgImagePath = bg;
         currentPresentationState.cgImagePath = cg;
         currentPresentationState.slotTextures = slots;
@@ -73,6 +84,7 @@ public:
         currentPresentationState.activeSlot = activeSlot;
         currentPresentationState.weather = weather;
         currentPresentationState.bgmPath = bgm;
+        currentPresentationState.fxStates = fxStates;
     }
 
     void advance(int choiceIndex = -1) {

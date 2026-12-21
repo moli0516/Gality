@@ -13,6 +13,7 @@
 #include "Blackboard.hpp"
 #include "SafeTime.hpp"
 #include "ResourcePath.hpp"
+#include "../fx/FXParams.hpp"
 #include "../story/StoryNode.hpp"
 
 using json = nlohmann::json;
@@ -30,6 +31,9 @@ struct SaveSnapshot {
     std::string weather = "none";
 
     std::string bgmPath;
+
+    // Persistent active FX chain (empty for saves written before FX Registry).
+    std::vector<FXState> fxStates;
 
     std::string timestamp = "";
 
@@ -80,6 +84,19 @@ public:
             saveJson["slotParts"] = partsJson;
             saveJson["charPersistence"] = charPersistenceModeName(snapshot.charPersistence);
 
+            json fxJson = json::array();
+            for (const auto& state : snapshot.fxStates) {
+                json entry = json::object();
+                entry["name"] = state.name;
+                json paramsJson = json::object();
+                for (const auto& [key, value] : state.params) {
+                    paramsJson[key] = value;
+                }
+                entry["params"] = std::move(paramsJson);
+                fxJson.push_back(std::move(entry));
+            }
+            saveJson["fx"] = std::move(fxJson);
+
             if (snapshot.activeSlot.has_value()) {
                 if (snapshot.activeSlot.value() == CharSlot::Left) saveJson["activeSlot"] = "left";
                 else if (snapshot.activeSlot.value() == CharSlot::Center) saveJson["activeSlot"] = "center";
@@ -117,6 +134,29 @@ public:
             outSnapshot.cgImagePath = saveJson.value("cgImagePath", "");
             outSnapshot.bgmPath = saveJson.value("bgmPath", "");
             outSnapshot.timestamp = saveJson.value("timestamp", "Unknown Time");
+
+            outSnapshot.fxStates.clear();
+            if (saveJson.contains("fx") && saveJson["fx"].is_array()) {
+                for (const auto& entry : saveJson["fx"]) {
+                    if (!entry.is_object() || !entry.contains("name") ||
+                        !entry["name"].is_string()) {
+                        continue;
+                    }
+                    FXState state;
+                    state.name = entry["name"].get<std::string>();
+                    if (state.name.empty()) continue;
+                    if (entry.contains("params") && entry["params"].is_object()) {
+                        for (auto it = entry["params"].begin();
+                             it != entry["params"].end(); ++it) {
+                            if (it.value().is_string()) {
+                                state.params[it.key()] = it.value().get<std::string>();
+                            }
+                        }
+                    }
+                    outSnapshot.fxStates.push_back(std::move(state));
+                }
+            }
+
             outSnapshot.charPersistence = CharPersistenceMode::Persist;
             for (const char* key : {"charPersistence", "char_persistence", "charPersistenceMode"}) {
                 if (saveJson.contains(key) && saveJson[key].is_string()) {

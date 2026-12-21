@@ -174,6 +174,14 @@ public:
 
             node->noSkip = item.value("no_skip", false);
             node->noSkipWait = item.value("wait", 0.0f);
+
+            // FX Registry directive (string form: "name | key=value, ..." / "clear")
+            if (item.contains("fx") && item["fx"].is_string()) {
+                node->fx = parseFXDirective(item["fx"].get<std::string>());
+            } else {
+                node->fx = FXDirective{};
+            }
+
             // ⚠️ 解析 notify
             std::string notifyStr = item.value("notify", "");
             if (!notifyStr.empty()) {
