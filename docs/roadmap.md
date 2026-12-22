@@ -38,7 +38,7 @@ The first public release. Established the core architecture.
 - Encrypted `data.pak` VFS
 - Debug overlay + DAG viewer
 - VSCode language extension
-- ~3000 node demo story
+- ~670-node demo story
 
 ### ✅ v0.2.0 — Tooling & Polish
 **Date**: 2026-09-15
@@ -355,6 +355,6 @@ requests** are more likely to be accepted.
 
 ---
 
-**Last updated**: 2026-12-18
+**Last updated**: 2026-12-22
 
 **Next update**: As v0.4.0 features are completed

@@ -27,11 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Persistence** — active FX chain is stored in `SaveSnapshot` / saves under
   `"fx"`; old saves without the field still load; rollback restores FX state;
   new game/return-to-title clears the chain.
-- **Accessibility** — motion/flash effects honor `reduceMotion` (freeze
-  animation/flicker) and share `screenShakeScale` helpers.
-- **Tests/docs** — `tests/fx_registry.cpp`, `devtools/tests/test_fx_dsl.py`,
-  CI macOS job updated; new [FX Registry](docs/fx_registry.md) guide plus
-  Script Language, Roadmap and Changelog updates.
+- **Accessibility** — `film_grain`, `crt` and `chromatic_aberration` honor
+  `reduceMotion` (freeze grain/pulse animation and disable CRT flicker);
+  `FXBase` exposes an `effectiveShakeScale()` helper that returns `0` when
+  `reduceMotion` is enabled.
+- **Tests** — `tests/fx_registry.cpp` (registry, chain, ping-pong buffers,
+  persistence, DSL parsing, accessibility) and `devtools/tests/test_fx_dsl.py`
+  (compiler and validator `fx:` DSL tests).
+- **Build & CI** — `build_dev.sh` macOS/Linux development build script
+  (compile/validate selected script, pack assets, RelWithDebInfo
+  `GALITY_DEV_BUILD=ON` build in `build-dev/`, package in `dist-dev/`);
+  `.github/workflows/ci.yml` macOS job builds and runs `fx_registry` with the
+  other C++ regression tests, and the Ubuntu job runs the Python unit tests
+  including `test_fx_dsl.py`.
+- **Docs** — new [FX Registry](docs/fx_registry.md) guide;
+  `docs/script_language.md`, README, Roadmap and this Changelog updated.
 
 ### Fixed — Clean Clone Build & CI
 

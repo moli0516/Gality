@@ -86,6 +86,31 @@ Gality rejects both.
 
 ---
 
+## 🚧 Unreleased / In Development
+
+_Not yet assigned to a release version — see [CHANGELOG.md](CHANGELOG.md)._
+
+### FX Registry
+- `fx:` node attribute for post-processing: `vignette`, `film_grain`, `crt`,
+  `chromatic_aberration`, `color_tint`
+- Auto-discovered header-only C++ effect modules in `src/fx/` — add a header and
+  register it with `REGISTER_FX`, no engine edit required
+- Persistent across nodes, saves and rollback; `fx: clear` / `fx: none`;
+  motion effects honor `reduceMotion`
+- Guide: [FX Registry](docs/fx_registry.md)
+
+### Layered Character Parts
+- Per-slot `blink`, `mouth` and `overlay` layers, persisted across nodes and
+  saved/restored with the game
+
+### Build & CI
+- `./build_dev.sh`: macOS/Linux development build script (`RelWithDebInfo`,
+  debug tools, `dist-dev/` package)
+- GitHub Actions CI: Python compiler/validator/tests on Ubuntu, build and C++
+  regression tests on macOS
+
+---
+
 ## 🆕 What's New in v0.3.0
 
 ### Text Effects System
@@ -225,6 +250,9 @@ vcpkg install sfml nlohmann-json
 brew install cmake sfml nlohmann-json
 ```
 
+**Linux:** C++ builds are untested (see [Platform Support](#-platform-support));
+the repository's Ubuntu CI job runs only the Python checks.
+
 ### Build from Source
 
 ```bash
@@ -241,8 +269,30 @@ cmake --build build --config Release
 # Windows:
 .\build\Release\Gality.exe
 # macOS / Linux:
-./build/Gality
+./build/gality
 ```
+
+### Dev Build (macOS / Linux)
+
+```bash
+./build_dev.sh                                              # default story
+./build_dev.sh --gality assets/scripts/my_story.gality      # select a script
+./build_dev.sh --clean                                      # clean build-dev/ and dist-dev/ first
+./build_dev.sh --help
+```
+
+`build_dev.sh` steps: compile the `.gality` file to
+`assets/scripts/demo_long.json` → validate it → pack `assets/` into `data.pak`
+→ CMake configure/build (`RelWithDebInfo`, `GALITY_DEV_BUILD=ON`, debug tools
+enabled) in `build-dev/` → assemble `dist-dev/` with the binary, `data.pak` and
+a loose `assets/` copy for hot reload. Run it with:
+
+```bash
+cd dist-dev && ./gality
+```
+
+Options: `-g/--gality FILE`, `-j/--jobs N`, `--clean`, `--no-compile`,
+`--no-validate`, `--no-pack`, `-h/--help`.
 
 ### One-Click Build (Windows)
 
@@ -258,7 +308,7 @@ The Dev build will:
 3. Build `Gality.exe` (RelWithDebInfo)
 4. Assemble standalone bundle in `.\dist-dev\`
 
-### One-Click Build (macOS)
+### Release Build (macOS)
 
 ```bash
 ./build_game.sh          # Produce dist/Gality.app (Release, ad-hoc signed)
@@ -276,6 +326,47 @@ Optional environment variables:
 - `MAKE_DMG=1` — same as `--dmg`
 - `CODESIGN_IDENTITY` — signing identity (default ad-hoc `-`)
 
+### Continuous Integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pull requests and
+pushes to `master`:
+
+| Job | Runner | What it does |
+|---|---|---|
+| **Python script checks** | Ubuntu | Compiles `main_story_multi.gality`, validates the compiled JSON, runs `python3 -m unittest discover -s devtools/tests -v` |
+| **macOS build and regression tests** | macOS | Installs Homebrew `cmake sfml nlohmann-json`, runs `./build_game.sh` (builds and verifies `Gality.app`), then builds and runs the C++ regression tests |
+
+### C++ Regression Tests
+
+The C++ tests live in `tests/` and are built/run by the macOS CI job with:
+
+```bash
+BREW_PREFIX="$(brew --prefix)"
+mkdir -p build/tests
+for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry; do
+  g++ -std=c++17 -DGALITY_DEV_BUILD \
+    -I"$BREW_PREFIX/include" -Isrc \
+    "tests/$test.cpp" \
+    -L"$BREW_PREFIX/lib" -Wl,-rpath,"$BREW_PREFIX/lib" \
+    -lsfml-graphics -lsfml-window -lsfml-system -lsfml-audio \
+    -o "build/tests/$test"
+done
+
+for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry; do
+  echo "Running $test"
+  "./build/tests/$test"
+done
+```
+
+Python tests run from the repository root:
+
+```bash
+python3 devtools/scripts/gality_compiler.py \
+    assets/scripts/main_story_multi.gality assets/scripts/demo_long.json
+python3 devtools/scripts/validate_script.py assets/scripts/demo_long.json
+python3 -m unittest discover -s devtools/tests -v
+```
+
 ---
 
 ## 🖥️ Platform Support
@@ -283,9 +374,9 @@ Optional environment variables:
 | Platform | Status | Notes |
 |---|---|---|
 | **Windows 10/11** | ✅ Tested | MSVC 2022, vcpkg |
-| **macOS (Apple Silicon)** | ✅ Tested | Homebrew SFML 3.x; `dist/Gality.app` bundle |
+| **macOS (Apple Silicon)** | ✅ Tested | Homebrew SFML 3.x; `dist/Gality.app` bundle; CI builds and runs regression tests |
 | **macOS (Intel)** | ⚠️ Untested | Should work, no test report |
-| **Linux (Ubuntu 22.04+)** | ⚠️ Untested | `build_game.sh` provided (flat `dist/` output) |
+| **Linux (Ubuntu 22.04+)** | ⚠️ Untested | `build_game.sh` / `build_dev.sh` provided (flat `dist/` / `dist-dev/` output); Ubuntu CI runs Python checks only (no C++ build) |
 | **WebAssembly** | 🚧 Planned | Awaiting SFML Emscripten support |
 | **iOS / Android** | ❌ Not planned | Desktop-first engine |
 
@@ -340,8 +431,35 @@ IF san_loss >= 60 THEN node_r_abyss_start ELSE node_route_selector_2
 - **Transitions**: `diamond`, `wipe_left`, `clock`, `dissolve`
 - **Weather**: `sakura`, `rain`, `snow`, `none`
 - **Forced read**: `no_skip: true`, `wait: N`
+- **Post-processing**: `fx:` FX Registry effects (layered and persistent)
 
-The compiler will flag dangling pointers, duplicate node IDs, and mismatched rich text tags **before you ever run the game**.
+The compiler flags malformed `fx:` syntax, missing layered part files, and
+unknown `@char_persistence` modes. The separate `validate_script.py` validator
+reports dangling targets, dead ends, unexpected unreachable nodes, missing
+resources, and unknown FX names.
+
+---
+
+## 🎛️ FX Registry
+
+Layer post-processing effects from a script with `fx:`:
+
+```gality
+@start fx_demo
+[fx_demo]
+fx: vignette | strength=0.6
+旁白: 角落變暗了。
+-> fx_demo
+```
+
+Built-in effects: `vignette`, `film_grain`, `crt`, `chromatic_aberration`,
+`color_tint`. Use `fx: clear` or `fx: none` to remove all effects, or add
+another `fx:` on a later node to layer one. Custom effects are header-only C++
+modules in `src/fx/` registered with `REGISTER_FX` and picked up automatically
+by CMake.
+
+See the [FX Registry guide](docs/fx_registry.md) for parameters, `.gality`
+examples, writing your first custom effect, and troubleshooting.
 
 ---
 
@@ -358,7 +476,7 @@ for tweaking `ui_theme.json` with live preview — see
 |---|---|
 | Write story | VS Code + `.gality` DSL |
 | Configure UI | VS Code + `ui_theme.json`, or Dev-only UI theme editor (**F3**) |
-| Build & run | `build_dev.bat` |
+| Build & run | `build_dev.bat` (Windows) / `build_dev.sh` (macOS/Linux) |
 | Debug variables | **F1** DebugOverlay |
 | Inspect story graph | **F2** NodeGraphViewer |
 | Version control | Git (VS Code built-in) |
@@ -394,7 +512,8 @@ Instead, we extend VS Code and expose runtime debugging tools.
 | Document | Description |
 |---|---|
 | **[Script Language](docs/script_language.md)** | Complete `.gality` DSL reference |
-| **[UI Guide](docs/ui_guide.md)** | Customize `ui_theme.json` |
+| **[FX Registry](docs/fx_registry.md)** | Built-in `fx:` effects and writing custom C++ effect modules |
+| **[UI Theme](docs/ui_theme.md)** | Customize `ui_theme.json` |
 | **[UI Sprite Standard](docs/ui_sprite_standard.md)** | Nine-slice sprite format, sizes, borders and checklist |
 | **[Character Guide](docs/character_guide.md)** | Multi-slot character rendering |
 | **[Assets Guide](docs/assets.md)** | Prepare images, audio, fonts |
@@ -461,6 +580,9 @@ Or via VS Code UI: **Extensions** → `...` → **Install from VSIX...**
 
 ```
 gality/
+├── .github/
+│   └── workflows/
+│       └── ci.yml          # Ubuntu Python checks + macOS build & C++ tests
 ├── assets/
 │   ├── audio/              # BGM, SFX, voice lines
 │   ├── bg/                 # Background images
@@ -471,19 +593,26 @@ gality/
 │   ├── scripts/            # .gality source + compiled JSON
 │   ├── shaders/            # blur.frag, transition.frag
 │   └── ui/                 # Nine-slice UI textures
+├── cmake/
+│   └── generate_fx_modules.cmake  # Generates fx_modules.hpp from src/fx/*.hpp
 ├── devtools/
 │   ├── scripts/
 │   │   ├── gality_compiler.py  # DSL → JSON AST compiler
-│   │   └── gality_packer.py    # XOR-encrypted asset packer
-│   └── private/                # Developer-only tools
-├── docs/                   # Documentation
+│   │   ├── gality_packer.py    # XOR-encrypted asset packer
+│   │   ├── validate_script.py  # Compiled-script validator (incl. FX names)
+│   │   └── private/            # Developer-only tools (local, ignored)
+│   └── tests/                  # Python unit tests (incl. test_fx_dsl.py)
+├── docs/                   # Documentation (incl. fx_registry.md)
 ├── src/
 │   ├── core/               # AssetPack, AudioManager, Blackboard, LRUCache, SaveManager, FontManager
+│   ├── fx/                 # FXBase, FXRegistry, FXChain, FXParams, example modules
 │   ├── render/             # LayerRenderer, PostFX, WeatherSystem, NineSliceSprite, all UI
 │   └── story/              # StoryExecutor, ScriptLoader, StoryNode
+├── tests/                  # C++ regression tests (incl. fx_registry.cpp)
 ├── build_dev.bat           # Dev build (Windows)
+├── build_dev.sh            # Dev build (macOS/Linux)
 ├── build_prod.bat          # Product build (Windows)
-├── build_game.sh           # Build script (macOS/Linux)
+├── build_game.sh           # Release build (macOS/Linux)
 ├── CMakeLists.txt
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -531,7 +660,8 @@ gality/
 
 ## 🧪 Testing the Engine
 
-The repository ships with a **~3000 node demo story** that exercises every feature:
+The repository ships with a **670-node demo story** (670 AST nodes from the
+compiler) that exercises the engine:
 
 - 4 branching routes
 - 10 distinct endings
@@ -540,14 +670,21 @@ The repository ships with a **~3000 node demo story** that exercises every featu
 - Ghost dialogue via `幽靈` speaker
 - Multi-slot character staging
 - Full CJK text rendering
-- **Text effects showcase** (`test_fx.gality`)
 
 Run it:
 
 ```bash
+# Windows
 .\build_dev.bat
 .\dist-dev\Gality.exe
+
+# macOS / Linux
+./build_dev.sh
+cd dist-dev && ./gality
 ```
+
+See [Continuous Integration](#continuous-integration) and
+[C++ Regression Tests](#c-regression-tests) above for automated test commands.
 
 And try not to fall in love with the 副社長.
 
@@ -565,11 +702,16 @@ And try not to fall in love with the 副社長.
 
 ### 🚧 In Progress
 
-- **v0.4.0** (Month 2) — CG system, layered characters, AI toolchain
+- **v0.4.0** — CG system & layered characters
+  - Layered character parts implemented (blink, mouth, overlay)
+  - CG system planned (gallery UI, `cg:` directive, unlock tracking)
 
 ### 🔮 Planned
 
-- **v0.5.0** (Month 3-6) — WebAssembly, CI/CD, FX registry
+- **v0.5.0** — Web & platforms: WebAssembly (pending SFML Emscripten support),
+  cross-platform CI/CD, Steam preparation; FX Registry implemented (deferred
+  here from v0.4.0)
+- **Later** — AI toolchain (translation, TTS, image generation, dynamic dialogue)
 - **v1.0.0** (Year 1) — Stable API, comprehensive docs
 
 ### ❌ Not Planned

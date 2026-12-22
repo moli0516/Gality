@@ -18,7 +18,8 @@ it'll take you from zero to your first running scene in about 30 minutes.
 | **Install Gality**          | [Getting Started § 2](getting_started.md#2-installation)               |
 | **Write my first scene**    | [Getting Started § 3](getting_started.md#3-your-first-scene)           |
 | **Learn the `.gality` DSL** | [Script Language](script_language.md)                                   |
-| **Customize the UI**        | [UI Guide](ui_guide.md)                                                 |
+| **Add post-processing FX**  | [FX Registry](fx_registry.md)                                           |
+| **Customize the UI**        | [UI Theme](ui_theme.md)                                                 |
 | **Add characters**          | [Character Guide](character_guide.md)                                   |
 | **Prepare images/audio**    | [Assets Guide](assets.md)                                               |
 | **See working examples**    | [Examples](example.md)                                                  |
@@ -36,7 +37,7 @@ it'll take you from zero to your first running scene in about 30 minutes.
 | **Complete beginner**      | [Getting Started](getting_started.md) → [Script Language](script_language.md) → [Examples](example.md)             |
 | **Writer (no coding)**     | [Getting Started](getting_started.md) → [Script Language](script_language.md)                                       |
 | **Artist / asset creator** | [Assets Guide](assets.md) → [Character Guide](character_guide.md)                                                   |
-| **UI designer**            | [UI Guide](ui_guide.md)                                                                                              |
+| **UI designer**            | [UI Theme](ui_theme.md)                                                                                              |
 | **Engine developer**       | [Architecture](architecture.md) → [Performance Tuning](performance_tuning.md) → [CONTRIBUTING](../CONTRIBUTING.md) |
 
 ---
@@ -52,7 +53,8 @@ These are the primary documents. Read them in order if you're new.
 | ----------------------------------------- | ---------------------------------------------- | --------- |
 | **[Getting Started](getting_started.md)** | Install Gality, write your first scene, run it | ~30 min   |
 | **[Script Language](script_language.md)** | Complete`.gality` DSL reference                | Reference |
-| **[UI Guide](ui_guide.md)**               | Customize`ui_theme.json`                       | Reference |
+| **[FX Registry](fx_registry.md)**         | Built-in effects, custom modules, troubleshooting | Tutorial + Reference |
+| **[UI Theme](ui_theme.md)**               | Customize`ui_theme.json`                       | Reference |
 | **[Character Guide](character_guide.md)** | Multi-slot character rendering                 | Reference |
 | **[Assets Guide](assets.md)**             | Prepare images, audio, fonts                   | Reference |
 | **[Examples](example.md)**                | 9 complete runnable examples                   | Tutorial  |
@@ -93,7 +95,7 @@ About the project itself.
 2. [Example 1: Hello, Gality](example.md#2-example-1-hello-gality) — Minimal script
 3. [Example 2: Choices](example.md#3-example-2-choices-and-branching) — Branching
 4. [Script Language § 4-7](script_language.md#4-dialogue-lines) — Core syntax
-5. [UI Guide § 11](ui_guide.md#11-common-customizations) — Basic styling
+5. [UI Guide § 11](ui_theme.md#11-common-customizations) — Basic styling
 
 **Estimated time**: 2-3 hours to feel comfortable.
 
@@ -141,7 +143,7 @@ About the project itself.
 
 1. [Assets Guide](assets.md) — All formats and specs
 2. [Character Guide § 2](character_guide.md#2-sprite-preparation) — Sprite requirements
-3. [UI Guide § 7](ui_guide.md#7-nine-slice-images) — Nine-slice UI images
+3. [UI Guide § 7](ui_theme.md#7-nine-slice-images) — Nine-slice UI images
 
 **Focus on**:
 
@@ -296,7 +298,8 @@ This table tracks which documents are complete.
 | ----------------------- | ----------- |
 | `getting_started.md`    | ✅ Complete |
 | `script_language.md`    | ✅ Complete |
-| `ui_guide.md`           | ✅ Complete |
+| `fx_registry.md`        | ✅ Complete |
+| `ui_theme.md`           | ✅ Complete |
 | `character_guide.md`    | ✅ Complete |
 | `assets.md`             | ✅ Complete |
 | `example.md`            | ✅ Complete |
