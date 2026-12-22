@@ -804,22 +804,27 @@ shake: 0.5
 ### `fx` — FX Registry Effects
 
 Start, layer or clear post-processing effects registered in the FX Registry.
+The built-in effects can be used without writing any C++; see the
+[FX Registry tutorial](fx_registry.md#1-use-the-built-in-effects-from-a-script)
+for step-by-step examples and custom module authoring.
 
 ```gality
-[node_rain]
-fx: film_grain | intensity=0.15, grain=2
-旁白: 畫面出現底片顆粒。
--> next
+@start fx_demo
 
-[node_dark]
+[fx_demo]
 fx: vignette | strength=0.6, radius=0.45
 旁白: 角落變暗了。
--> next
+-> fx_grain
 
-[node_clear]
+[fx_grain]
+fx: film_grain | intensity=0.15, grain=2
+旁白: 底片顆粒疊加在暗角上。
+-> fx_clear
+
+[fx_clear]
 fx: clear
 旁白: 關閉所有畫面特效。
--> next
+-> fx_clear
 ```
 
 **Syntax**:
@@ -831,34 +836,87 @@ fx: clear
 fx: none
 ```
 
-- `<name>` starts with an ASCII letter, then letters, digits, `_` or `-`.
-- Parameters are comma-separated `key=value` pairs after `|`.
-- `clear` and `none` are equivalent and stop/remove all active effects.
-- The compiler rejects malformed names and parameters.
+**Rules** (verified against `gality_compiler.py`):
 
-**Built-in effects** (see [FX Registry](fx_registry.md) for full parameters):
+- `<name>` starts with an ASCII letter, then letters, digits, `_` or `-`
+  (regex `^[A-Za-z][A-Za-z0-9_-]*$`). Registry names are lowercase and
+  case-sensitive; `fx: Vignette` compiles but is warned as unknown by
+  `validate_script.py` and ignored at runtime.
+- Parameters are comma-separated `key=value` pairs after `|`. Keys are
+  identifiers (`[A-Za-z_][A-Za-z0-9_]*`); values must be non-empty. Surrounding
+  whitespace is trimmed and surrounding double quotes on a value are stripped;
+  the compiler normalizes the AST value to `name | key=value, key2=value2`.
+- `clear` and `none` are equivalent (case-insensitive: `clear`, `none`, `NONE`)
+  and are stored as `clear` in the AST. They must be the **entire** value and
+  take no parameters. `fx: clear | strength=0.5` is parsed as an effect named
+  `clear` with a parameter, warned as unknown, and ignored at runtime.
+- An empty `fx:` value is ignored (no change to the chain).
+- **One `fx:` per node**: if a node has multiple `fx:` lines, the last one
+  wins. Layer effects across consecutive nodes.
+- **Attribute order**: the compiler parses attributes anywhere in the node
+  (even after the dialogue line), but by convention put `fx:` before the
+  dialogue line like other attributes. `fx:` is independent of `trans:` and
+  `duration:`: both apply when the node is entered, and the FX pass covers the
+  rendered frame including transition frames. `fx = ...` is also accepted by
+  the attribute parser, but `fx:` is the standard spelling.
+- The compiler validates `fx:` **syntax** and exits with code 1 on malformed
+  values. It cannot see C++ registrations, so it does not reject unknown names
+  or unknown parameter keys. `validate_script.py` scans `src/fx/*.hpp` for
+  `REGISTER_FX` names and warns about unknown names; the engine logs
+  `[FXChain] Warning: unknown FX '<name>' (ignored)` and skips them without
+  crashing.
 
-| Name | Example |
+**Built-in effects** (parameters and defaults; ranges and behavior are in the
+[FX Registry reference](fx_registry.md#10-built-in-module-reference)):
+
+| Name | Parameters (defaults) |
 |---|---|
-| `vignette` | `fx: vignette \| strength=0.55, radius=0.45, softness=0.55` |
-| `film_grain` | `fx: film_grain \| intensity=0.12, speed=10, grain=2` |
-| `crt` | `fx: crt \| curvature=0.08, scanlines=0.25, lines=270` |
-| `chromatic_aberration` | `fx: chromatic_aberration \| strength=2, angle=0` |
-| `color_tint` | `fx: color_tint \| mode=sepia, strength=0.6` or `color=#ffb347` |
+| `vignette` | `strength=0.55`, `radius=0.45`, `softness=0.55` |
+| `film_grain` | `intensity=0.12`, `speed=10`, `grain=2` |
+| `crt` | `curvature=0.08`, `scanlines=0.25`, `lines=270`, `flicker=0` |
+| `chromatic_aberration` | `strength=2`, `angle=0`, `animate=false`, `speed=2` |
+| `color_tint` | `mode=sepia`, `color=#ffb347`, `strength=0.6` |
+
+Invalid parameters and values (for example `strength=abc`) are not rejected by
+the compiler; each module clamps values or falls back to its default and
+ignores unknown keys.
+
+**Invalid example and actual compiler output**:
+
+```gality
+[node_bad]
+fx: vignette | strength
+旁白: 缺少 =value。
+-> node_bad
+```
+
+```text
+$ python3 devtools/scripts/gality_compiler.py bad.gality /tmp/out.json
+[GalityCompiler] Error: Invalid FX parameter 'strength' (expected key=value)
+$ echo $?
+1
+```
+
+Other compiler errors: `Invalid FX name '<name>'` (for example `fx: 9bad`),
+`Invalid FX parameter key '<key>'`, `Empty value for FX parameter '<key>'`,
+and `Empty FX parameter` (for example a trailing comma). A complete list and
+more examples are in
+[DSL Syntax (Reference)](fx_registry.md#9-dsl-syntax-reference).
 
 **Persistence**: Effects persist across nodes and are saved/loaded/rolled back
-with the story. Add another `fx:` on a later node to layer an effect (chain
-order is the order effects were added); `fx: clear` removes them all. Starting
-a new game or returning to the title clears the chain.
+with the story (saved under `"fx"`; old saves without the field load with an
+empty chain). Add another `fx:` on a later node to layer an effect (chain order
+is the order effects were added; reusing a name restarts it in place);
+`fx: clear` removes them all. Starting a new game or returning to the title
+clears the chain. See
+[Persistence](fx_registry.md#12-persistence-save--load--rollback).
 
-**Unknown names**: The compiler cannot see C++ registrations.
-`validate_script.py` warns about unknown names by scanning `src/fx/*.hpp`, and
-the engine logs a runtime warning and ignores the unknown effect without
-crashing.
-
-**Accessibility**: Effects with motion or flashing honor
-`accessibility.reduceMotion`; shake-like effects honor
-`accessibility.screenShakeScale`. See [FX Registry](fx_registry.md#8-accessibility).
+**Accessibility**: Motion/flash effects honor `accessibility.reduceMotion`
+(`film_grain` freezes, `crt` disables flicker, `chromatic_aberration` freezes
+its pulse); static effects are unaffected. Custom modules can use
+`FXBase::effectiveShakeScale()` (returns `0` under `reduceMotion`, otherwise
+`accessibility.screenShakeScale`); screen shake in `PostFX` uses the same
+settings. See [Accessibility](fx_registry.md#11-accessibility).
 
 ### `trans` / `duration` — Transition
 
@@ -933,22 +991,20 @@ nameFont: italic
 
 ### Attribute Order
 
-Attributes must come **before** the dialogue line:
+By convention, list attributes before the dialogue line:
 
 ```gality
-// ✅ Correct
+// ✅ Recommended
 [node]
 bg: assets/bg/classroom.jpg
 char: assets/characters/senior.png
 學姐: 你好。
 -> next
-
-// ❌ Wrong
-[node]
-學姐: 你好。
-bg: assets/bg/classroom.jpg
--> next
 ```
+
+The compiler scans every line of the node, so a known attribute line placed
+after dialogue is still parsed into the node, but placing attributes first
+keeps scripts easier to read and avoids confusion.
 
 ---
 
@@ -990,6 +1046,12 @@ bg: assets/bg/classroom.jpg    // Inline comment
 
 <attribute>     ::= <attr_name> ":" <value>
 
+<fx_value>      ::= <fx_name> ("|" <fx_param> ("," <fx_param>)*)?
+<fx_value>      ::= "clear" | "none"        // case-insensitive
+<fx_param>      ::= <fx_key> "=" <non_empty_value>
+<fx_name>       ::= [A-Za-z][A-Za-z0-9_-]*
+<fx_key>        ::= [A-Za-z_][A-Za-z0-9_]*
+
 <content>       ::= <dialogue> | <choice> | <condition> | <action>
 
 <dialogue>      ::= <speaker> ":" <text>
@@ -1020,36 +1082,60 @@ bg: assets/bg/classroom.jpg    // Inline comment
 ## 12. Compiler Behavior
 
 The `.gality` compiler (`gality_compiler.py`) reads your script and produces
-a JSON AST.
+a JSON AST. A separate validator (`validate_script.py`) checks the compiled
+JSON and project assets.
 
 ### Compilation Steps
 
 1. **Read file**: UTF-8 decoding
-2. **Parse lines**: Identify directives, nodes, attributes
+2. **Parse lines**: Identify directives, nodes, attributes, choices,
+   conditions, mutations and dialogue
 3. **Detect node types**: By content
-4. **Validate references**: Check `->` targets exist
+4. **Validate part files and `fx:` syntax**
 5. **Generate AST**: JSON output
 
 ### What the Compiler Checks
 
 | Check | Result |
 |---|---|
-| Duplicate node IDs | ❌ **Error** |
-| Dangling `->` targets | ❌ **Error** |
-| Missing `@start` | ⚠️ Warning (uses `node_01`) |
+| Missing layered part file (`blink_*` / `mouth_*` / `overlay_*`) | ❌ **Error** (exit code 1) |
+| Malformed `fx:` name or parameters | ❌ **Error** (exit code 1) |
 | Unknown `@char_persistence` mode | ⚠️ Warning (uses `persist`) |
-| Missing layered part file (`blink_*` / `mouth_*` / `overlay_*`) | ❌ **Error** |
-| Unknown attributes | ⚠️ Warning |
-| Unknown rich tags | ⚠️ Warning |
-| Malformed `IF` syntax | ❌ **Error** |
-| Malformed `$` syntax | ❌ **Error** |
+| Missing `@start` | No error; defaults to `node_01` |
+| Duplicate node IDs | Not checked by the compiler |
+| Dangling `->` targets | Not checked by the compiler |
+| Unknown attributes / rich tags | Not checked by the compiler |
+| Malformed `IF` / `$` lines | Not checked by the compiler |
+
+### What `validate_script.py` Checks
+
+`validate_script.py` reads the compiled JSON and warns or fails on:
+
+| Check | Result |
+|---|---|
+| Dangling `->` targets / references | ❌ Fails validation (prints `[ERROR]`) |
+| Dead-end reachable nodes | ❌ Fails validation (prints `[WARN]`) |
+| Unexpected unreachable nodes | ❌ Fails validation (prints `[WARN]`; expected nodes can be listed in `devtools/config/validate_ignore.json` or `--ignore-unreachable`) |
+| Missing resource references | ❌ Fails validation (prints `[WARN]`; ignore list can suppress intentionally untracked media) |
+| Unknown FX names (scanned from `src/fx/*.hpp` `REGISTER_FX`) | ⚠️ Warning |
+| Endings by naming convention | Information only |
 
 ### Error Messages
 
+Compiler error examples (exit code 1):
+
 ```
-[GalityCompiler] Error: Duplicate node ID 'node_01' (line 15)
-[GalityCompiler] Error: Node 'node_05' references non-existent target 'node_999'
-[GalityCompiler] Warning: Unknown attribute 'bgmm' (line 20)
+[GalityCompiler] Error: Invalid FX name '9bad'
+[GalityCompiler] Error: Invalid FX parameter 'strength' (expected key=value)
+[GalityCompiler] Error: Empty value for FX parameter 'strength'
+[GalityCompiler] Error: 3 missing character part file(s):
+  - node: blink_center = assets/characters/senior_blink.png
+```
+
+Compiler warning example:
+
+```
+[GalityCompiler] Warning: Unknown char_persistence mode 'weird', using 'persist'
 ```
 
 ### Output
@@ -1067,6 +1153,7 @@ The AST is JSON with this structure:
       "speaker": "學姐",
       "text": "你好。",
       "bg": "assets/bg/classroom.jpg",
+      "fx": "",
       "next": "node_02"
     }
   ]
@@ -1091,7 +1178,7 @@ Currently, the compiler accepts **positional arguments**:
 gality_compiler.py <input.gality> <output.json>
 ```
 
-**No flags or options** in v0.3.0.
+**No flags or options.**
 
 ---
 
@@ -1189,9 +1276,9 @@ bgm:
 
 - **Compiler errors**: Check the terminal output
 - **Syntax questions**: See [Getting Started](getting_started.md)
-- **Runtime issues**: See [UI Guide](ui_guide.md)
+- **Runtime issues**: See [UI Theme](ui_theme.md)
 - **Bugs**: [GitHub Issues](https://github.com/moli0516/Gality/issues)
 
 ---
 
-**Last updated**: 2026-09-17
+**Last updated**: 2026-12-22
