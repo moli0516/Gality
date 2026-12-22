@@ -44,6 +44,11 @@
 #include "render/WeatherSystem.hpp"
 #include "render/GalleryUI.hpp"
 #include "render/PostFX.hpp"
+#include "fx/FXRegistry.hpp"
+#include "fx/FXChain.hpp"
+#if __has_include("fx_modules.hpp")
+#include "fx_modules.hpp"
+#endif
 #include "render/TransitionSystem.hpp"
 #include "render/UITheme.hpp"
 #include "render/TitleMenu.hpp"
@@ -125,6 +130,7 @@ struct GalityApp {
     SaveLoadUI saveLoadUI;
     WeatherSystem weatherSystem;
     PostFX postFX;
+    FXChain fxChain;
     TransitionSystem transitionSystem;
     TitleMenu titleMenu;
     UITheme uiTheme;
@@ -220,7 +226,8 @@ struct GalityApp {
             currentSlotParts,
             currentActiveSlot,
             currentWeatherStr,
-            currentPlayingBgm
+            currentPlayingBgm,
+            fxChain.activeStates()
         );
     }
 
@@ -480,6 +487,7 @@ struct GalityApp {
         settingsUI.setReturnToTitleCallback([this]() {
             audioManager.stopBGM();
             audioManager.stopVoice();
+            fxChain.clear();
             resetCharacterStage();
             settingsUI.setVisible(false);
             titleMenu.setVisible(true);
@@ -574,6 +582,7 @@ struct GalityApp {
             blackboard = Blackboard();
             backlogUI.clear();
             dialogueBox.resetModes();
+            fxChain.clear();
             resetCharacterStage();
             executor.start(rootNode);
             syncCurrentNodeState(true, false);
@@ -827,6 +836,18 @@ struct GalityApp {
                 postFX.triggerShake(currentNode->shake, 20.0f);
             }
 
+            if (currentNode->fx.specified) {
+                if (currentNode->fx.clear) {
+                    fxChain.clear();
+                    std::cout << "[FX] Cleared all effects" << std::endl;
+                } else if (!currentNode->fx.name.empty()) {
+                    if (fxChain.start(currentNode->fx.name, currentNode->fx.params)) {
+                        std::cout << "[FX] Started '" << currentNode->fx.name << "'"
+                                  << std::endl;
+                    }
+                }
+            }
+
             executor.updatePresentationState(
                 previousBgPath,
                 layerRenderer.getCurrentCG(),
@@ -834,7 +855,8 @@ struct GalityApp {
                 currentSlotParts,
                 currentActiveSlot,
                 currentWeatherStr,
-                currentPlayingBgm
+                currentPlayingBgm,
+                fxChain.activeStates()
             );
 
             if (dialogueBox.isHiddenMode()) {
@@ -887,6 +909,8 @@ struct GalityApp {
                 else if (currentWeatherStr == "sakura") weatherSystem.setWeather(WeatherType::Sakura);
                 else weatherSystem.setWeather(WeatherType::None);
 
+                fxChain.restore(snapshot.fxStates);
+
                 if (!snapshot.bgmPath.empty() && snapshot.bgmPath != currentPlayingBgm) {
                     currentPlayingBgm = snapshot.bgmPath;
                     audioManager.playBGM(snapshot.bgmPath);
@@ -909,7 +933,8 @@ struct GalityApp {
                     currentSlotParts,
                     currentActiveSlot,
                     currentWeatherStr,
-                    currentPlayingBgm
+                    currentPlayingBgm,
+                    fxChain.activeStates()
                 );
             }
         }
@@ -1012,6 +1037,7 @@ struct GalityApp {
         snapshot.intFlags = blackboard.getAllInts();
         snapshot.cgImagePath = layerRenderer.getCurrentCG();
         snapshot.charPersistence = ScriptLoader::charPersistenceMode;
+        snapshot.fxStates = fxChain.activeStates();
         SaveManager::saveGame(filePath, snapshot);
         audioManager.playSFX("save");
 
@@ -1097,6 +1123,8 @@ struct GalityApp {
         else if (currentWeatherStr == "snow") weatherSystem.setWeather(WeatherType::Snow);
         else if (currentWeatherStr == "sakura") weatherSystem.setWeather(WeatherType::Sakura);
         else weatherSystem.setWeather(WeatherType::None);
+
+        fxChain.restore(snapshot.fxStates);
 
         if (!snapshot.bgmPath.empty()) {
             currentPlayingBgm = snapshot.bgmPath;
@@ -1533,6 +1561,7 @@ struct GalityApp {
                             if (currentNode->id == "end_choice") {
                                 if (selectedOption == 0) {
                                     audioManager.stopBGM();
+                                    fxChain.clear();
                                     resetCharacterStage();
                                     titleMenu.setVisible(true);
                                     continue;
@@ -1661,6 +1690,7 @@ struct GalityApp {
         audioManager.update(deltaTime);
         layerRenderer.update(deltaTime);
         weatherSystem.update(deltaTime);
+        fxChain.update(deltaTime);
         notificationUI.update(deltaTime);
         transitionSystem.update(deltaTime);
 
@@ -1715,6 +1745,8 @@ struct GalityApp {
         logicalFrame.setView(logicalFrame.getDefaultView());
         logicalFrame.clear(windowBgColor);
         postFX.applyAndDraw(logicalFrame, compositeBuffer);
+        logicalFrame.display();
+        fxChain.apply(logicalFrame.getTexture(), logicalFrame, gality::logicalSize());
 
         titleMenu.draw(logicalFrame);
         saveLoadUI.draw(logicalFrame);
@@ -1769,6 +1801,7 @@ struct GalityApp {
                 if (executor.getCurrentNode()) {
                     SaveSnapshot snapshot = executor.getCurrentPresentationState();
                     snapshot.currentNodeId = executor.getCurrentNode()->id;
+                    snapshot.fxStates = fxChain.activeStates();
                     snapshot.intFlags = blackboard.getAllInts();
                     snapshot.cgImagePath = layerRenderer.getCurrentCG();
                     snapshot.charPersistence = ScriptLoader::charPersistenceMode;

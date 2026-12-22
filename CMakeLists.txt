@@ -53,6 +53,25 @@ if (APPLE AND NOT EMSCRIPTEN)
 endif()
 
 # ============================================================================
+# FX Registry：收集 src/fx/*.hpp 模組並產生 fx_modules.hpp
+# 新增模組只需放入 src/fx/，不需修改任何引擎檔案。
+# CONFIGURE_DEPENDS 會在新增/移除 .hpp 時自動重新設定建置。
+# ============================================================================
+file(GLOB FX_MODULE_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/fx/*.hpp")
+set(GALITY_FX_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DFX_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/fx"
+        "-DOUTPUT=${GALITY_FX_GENERATED_DIR}/fx_modules.hpp"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generate_fx_modules.cmake"
+    RESULT_VARIABLE GALITY_FX_GEN_RESULT
+)
+if(NOT GALITY_FX_GEN_RESULT EQUAL 0)
+    message(FATAL_ERROR "Failed to generate fx_modules.hpp")
+endif()
+message(STATUS "FX Registry headers: ${FX_MODULE_HEADERS}")
+
+# ============================================================================
 # Windows Resources（icon + version info）
 # ============================================================================
 if (WIN32 AND NOT EMSCRIPTEN)
@@ -61,7 +80,7 @@ endif()
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${APP_RESOURCES})
 
-target_include_directories(${PROJECT_NAME} PRIVATE src)
+target_include_directories(${PROJECT_NAME} PRIVATE src "${GALITY_FX_GENERATED_DIR}")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     SFML::Graphics

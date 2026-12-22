@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cctype>
 
+#include "../fx/FXParams.hpp"
+
 class Blackboard;
 
 enum class CharSlot {
@@ -129,6 +131,9 @@ public:
 
     std::string weather = "none";
     float shake = 0.0f;
+
+    // FX Registry directive (`fx:`); applies to the persistent FX chain.
+    FXDirective fx;
 
     std::string transitionMask = "";
     float transitionDuration = 1.0f;

@@ -622,6 +622,7 @@ Attributes configure the node's presentation.
 | `active_char` | string | `active_char: left` |
 | `weather` | string | `weather: rain` |
 | `shake` | float | `shake: 0.5` |
+| `fx` | string | `fx: vignette \| strength=0.5` |
 | `trans` | string | `trans: diamond` |
 | `duration` | float | `duration: 1.5` |
 | `no_skip` | bool | `no_skip: true` |
@@ -799,6 +800,65 @@ shake: 0.5
 **Value**: 0.0 (no shake) to 1.0 (strong shake)
 
 **Duration**: 0.4 seconds
+
+### `fx` — FX Registry Effects
+
+Start, layer or clear post-processing effects registered in the FX Registry.
+
+```gality
+[node_rain]
+fx: film_grain | intensity=0.15, grain=2
+旁白: 畫面出現底片顆粒。
+-> next
+
+[node_dark]
+fx: vignette | strength=0.6, radius=0.45
+旁白: 角落變暗了。
+-> next
+
+[node_clear]
+fx: clear
+旁白: 關閉所有畫面特效。
+-> next
+```
+
+**Syntax**:
+
+```gality
+fx: <name>
+fx: <name> | key=value, key2=value2
+fx: clear
+fx: none
+```
+
+- `<name>` starts with an ASCII letter, then letters, digits, `_` or `-`.
+- Parameters are comma-separated `key=value` pairs after `|`.
+- `clear` and `none` are equivalent and stop/remove all active effects.
+- The compiler rejects malformed names and parameters.
+
+**Built-in effects** (see [FX Registry](fx_registry.md) for full parameters):
+
+| Name | Example |
+|---|---|
+| `vignette` | `fx: vignette \| strength=0.55, radius=0.45, softness=0.55` |
+| `film_grain` | `fx: film_grain \| intensity=0.12, speed=10, grain=2` |
+| `crt` | `fx: crt \| curvature=0.08, scanlines=0.25, lines=270` |
+| `chromatic_aberration` | `fx: chromatic_aberration \| strength=2, angle=0` |
+| `color_tint` | `fx: color_tint \| mode=sepia, strength=0.6` or `color=#ffb347` |
+
+**Persistence**: Effects persist across nodes and are saved/loaded/rolled back
+with the story. Add another `fx:` on a later node to layer an effect (chain
+order is the order effects were added); `fx: clear` removes them all. Starting
+a new game or returning to the title clears the chain.
+
+**Unknown names**: The compiler cannot see C++ registrations.
+`validate_script.py` warns about unknown names by scanning `src/fx/*.hpp`, and
+the engine logs a runtime warning and ignores the unknown effect without
+crashing.
+
+**Accessibility**: Effects with motion or flashing honor
+`accessibility.reduceMotion`; shake-like effects honor
+`accessibility.screenShakeScale`. See [FX Registry](fx_registry.md#8-accessibility).
 
 ### `trans` / `duration` — Transition
 
