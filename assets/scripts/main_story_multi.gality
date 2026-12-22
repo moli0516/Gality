@@ -2294,6 +2294,8 @@ cv: assets/audio/cv_jun_27.ogg
 
 [node_276]
 bg: assets/bg/clubroom.jpg
+fx: vignette | strength=0.45, radius=0.5, softness=0.55
+notify: info | 系統提示 | 記憶體壓力測試完成
 char_center: assets/characters/president_normal.png
 cv: assets/audio/cv_pres_20.ogg
 社長: 記憶體壓力測試... 通過。等等，這個數字...
@@ -2301,6 +2303,7 @@ cv: assets/audio/cv_pres_20.ogg
 
 [node_277]
 bg: assets/bg/clubroom.jpg
+fx: film_grain | intensity=0.10, grain=2
 我: 怎麼了？
 -> node_278
 
@@ -2313,6 +2316,7 @@ cv: assets/audio/cv_pres_21.ogg
 
 [node_279]
 bg: assets/bg/clubroom.jpg
+fx: clear
 char_left: assets/characters/senior_fear.png
 char_right: assets/characters/junior_panic.png
 active_char: left
@@ -2728,6 +2732,7 @@ trans: diamond
 duration: 1.5
 bgm: assets/audio/bgm_club.ogg
 weather: sakura
+notify: info | 系統提示 | 校園祭當日開始
 旁白: 校園祭當日，陽光燦爛，櫻花盛開。
 -> node_326
 
@@ -2810,6 +2815,7 @@ cv: assets/audio/cv_pres_24.ogg
 
 [node_338]
 bg: assets/bg/classroom.jpg
+notify: warning | 系統警告 | 記憶體佔用異常上升
 我: 記憶體佔用... 正在上升。
 -> node_339
 
@@ -2834,11 +2840,13 @@ cv: assets/audio/cv_jun_32.ogg
 
 [node_341]
 bg: assets/bg/classroom.jpg
+fx: crt | curvature=0.06, scanlines=0.20, lines=270
 旁白: 螢幕上的畫面開始扭曲，對話框裡出現了不屬於劇本的字句。
 -> node_342
 
 [node_342]
 bg: assets/bg/classroom.jpg
+fx: chromatic_aberration | strength=2, angle=0, animate=true, speed=2
 char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
@@ -2850,6 +2858,7 @@ $ san_loss += 5
 
 [node_343]
 bg: assets/bg/classroom.jpg
+fx: clear
 旁白: 參觀者們開始騷動。
 -> node_344
 
@@ -3661,7 +3670,7 @@ IF san_loss >= 100 THEN node_ending_pointer ELSE node_ending_segfault
 IF san_loss >= 110 THEN node_ending_parasite ELSE node_ending_pointer
 
 [node_ending_segfault_eval]
-IF san_loss >= 80 THEN node_ending_segfault ELSE node_ending_reset
+IF san_loss >= 100 THEN node_ending_segfault ELSE node_ending_reset
 
 // ==============================================================================
 // 數據流空間
@@ -3697,6 +3706,7 @@ cv: assets/audio/cv_jun_36.ogg
 
 [node_datastream_05]
 bg: assets/bg/datastream.jpg
+fx: color_tint | mode=tint, color=#55FFFF, strength=0.18
 cg: assets/cg/datastream_faces.png
 旁白: 數據流中浮現出無數張人臉，都是過去使用過 Gality 的玩家。
 -> node_datastream_06
@@ -3711,6 +3721,7 @@ cv: assets/audio/cv_pres_26.ogg
 
 [node_datastream_07]
 bg: assets/bg/datastream.jpg
+fx: clear
 trans: dissolve
 duration: 1.5
 bgm: assets/audio/bgm_suspense.ogg
