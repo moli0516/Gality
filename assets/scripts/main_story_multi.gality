@@ -7,6 +7,7 @@
 
 [node_01]
 bg: assets/bg/classroom.jpg
+fx: color_tint | mode=tint, color=#FFB7C5, strength=0.12
 trans: diamond
 duration: 1.5
 bgm: assets/audio/bgm_daily.ogg
@@ -23,6 +24,7 @@ weather: sakura
 
 [node_03]
 bg: assets/bg/classroom.jpg
+fx: clear
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
@@ -466,11 +468,13 @@ bg: assets/bg/room.jpg
 // ⚠️ 幽靈伏筆 1：ghost.log
 [node_55]
 bg: assets/bg/room.jpg
+fx: vignette | strength=0.38, radius=0.5, softness=0.55
 旁白: 當我打開編輯器時，注意到專案資料夾裡多了一個檔案。
 -> node_56
 
 [node_56]
 bg: assets/bg/room.jpg
+fx: film_grain | intensity=0.08, grain=2
 我: 咦？`ghost.log`？我沒印象建立過這個檔案。
 -> node_57
 
@@ -482,6 +486,7 @@ shake: 0.2
 
 [node_58]
 bg: assets/bg/room.jpg
+fx: clear
 我: 大概是哪個套件留下的暫存檔吧。刪掉。
 旁白: 檔案刪除了。但關上編輯器後，我總覺得好像有什麼不對。
 -> node_59
@@ -1296,11 +1301,13 @@ cv: assets/audio/cv_jun_07.ogg
 // ⚠️ 幽靈伏筆 3：社辦雜音
 [node_159]
 bg: assets/bg/clubroom.jpg
+fx: film_grain | intensity=0.08, grain=2
 旁白: 走出社辦時，我隱約聽到身後的電腦傳來微弱的雜音。
 -> node_160
 
 [node_160]
 bg: assets/bg/clubroom.jpg
+fx: crt | curvature=0.04, scanlines=0.12, lines=270
 shake: 0.2
 notify: info | 系統提示 | 偵測到微弱雜音
 旁白: 像是... 有人在用極低的音量，重複念著什麼。
@@ -1308,6 +1315,7 @@ notify: info | 系統提示 | 偵測到微弱雜音
 
 [node_161]
 bg: assets/bg/clubroom.jpg
+fx: clear
 我: 錯覺吧。可能是硬碟讀取的聲音。
 -> node_162
 
@@ -1708,6 +1716,7 @@ bg: assets/bg/clubroom.jpg
 
 [node_207]
 bg: assets/bg/clubroom.jpg
+fx: vignette | strength=0.40, radius=0.45, softness=0.55
 cg: assets/cg/666mb_discovery.png
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/president_serious.png
@@ -1719,6 +1728,7 @@ cv: assets/audio/cv_pres_09.ogg
 
 [node_208]
 bg: assets/bg/clubroom.jpg
+fx: film_grain | intensity=0.07, grain=2
 cg: clear
 char_left: assets/characters/senior_surprised.png
 char_right: assets/characters/president_serious.png
@@ -1730,6 +1740,7 @@ shake: 0.3
 
 [node_209]
 bg: assets/bg/clubroom.jpg
+fx: clear
 char_left: assets/characters/junior_panic.png
 char_right: assets/characters/president_serious.png
 active_char: left
@@ -2484,6 +2495,7 @@ bgm: assets/audio/bgm_suspense.ogg
 
 [node_corrupt_progression_02]
 bg: assets/bg/clubroom.jpg
+fx: color_tint | mode=tint, color=#FF3355, strength=0.10
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
@@ -2493,6 +2505,7 @@ cv: assets/audio/cv_58.ogg
 
 [node_corrupt_progression_03]
 bg: assets/bg/clubroom.jpg
+fx: chromatic_aberration | strength=2, angle=0, animate=false
 char: assets/characters/senior_surprised.png
 cv: assets/audio/cv_59.ogg
 學姐: 等等... 我的記憶... 好像有兩份...
@@ -2508,6 +2521,7 @@ shake: 0.4
 
 [node_corrupt_progression_05]
 bg: assets/bg/clubroom.jpg
+fx: clear
 char: assets/characters/senior_corrupt.png
 cv: assets/audio/cv_61.ogg
 no_skip: true
@@ -2527,12 +2541,14 @@ bgm: assets/audio/bgm_quiet.ogg
 
 [node_298]
 bg: assets/bg/room.jpg
+fx: crt | curvature=0.05, scanlines=0.15, lines=270
 shake: 0.3
 旁白: 螢幕上跳出了一行行無法辨識的亂碼，但在亂碼之中，隱約浮現了一張人臉。
 -> node_299
 
 [node_299]
 bg: assets/bg/room.jpg
+fx: chromatic_aberration | strength=2, angle=0, animate=false
 char: assets/characters/senior_corrupt.png
 no_skip: true
 wait: 2.0
@@ -2545,6 +2561,7 @@ $ san_loss += 5
 
 [node_300]
 bg: assets/bg/room.jpg
+fx: clear
 no_skip: true
 我: <shake>誰？</shake><w=0.8>你是誰？
 -> node_301
@@ -3338,6 +3355,7 @@ bgm: assets/audio/bgm_quiet.ogg
 
 [node_r_tech_start]
 bg: assets/bg/classroom.jpg
+fx: color_tint | mode=sepia, strength=0.18
 trans: diamond
 duration: 1.2
 bgm: assets/audio/bgm_club.ogg
@@ -3354,6 +3372,7 @@ cv: assets/audio/cv_pres_10.ogg
 
 [node_r_tech_02]
 bg: assets/bg/classroom.jpg
+fx: clear
 char_left: assets/characters/junior_happy.png
 char_right: assets/characters/senior_smile.png
 active_char: left
@@ -3432,6 +3451,7 @@ IF favorability >= 80 THEN node_ending_academic ELSE node_ending_commercial
 
 [node_r_senior_start]
 bg: assets/bg/classroom.jpg
+fx: color_tint | mode=tint, color=#FFB7C5, strength=0.14
 trans: diamond
 duration: 1.5
 bgm: assets/audio/bgm_daily.ogg
@@ -3449,6 +3469,7 @@ shake: 0.3
 
 [node_r_senior_02]
 bg: assets/bg/classroom.jpg
+fx: clear
 char_left: assets/characters/junior_smug.png
 char_right: assets/characters/senior_happy.png
 active_char: right
@@ -3517,6 +3538,7 @@ IF junior_favor >= 40 THEN node_ending_indie ELSE node_ending_academic
 
 [node_r_junior_start]
 bg: assets/bg/clubroom.jpg
+fx: vignette | strength=0.40, radius=0.45, softness=0.55
 trans: wipe_left
 duration: 1.2
 bgm: assets/audio/bgm_suspense.ogg
@@ -3525,6 +3547,7 @@ bgm: assets/audio/bgm_suspense.ogg
 
 [node_r_jun_01]
 bg: assets/bg/clubroom.jpg
+fx: film_grain | intensity=0.08, grain=2
 char_left: assets/characters/junior_normal.png
 blink_left: assets/characters/junior_normal_blink.png
 mouth_left: assets/characters/junior_normal_mouth_open.png
@@ -3539,6 +3562,7 @@ bg: assets/bg/clubroom.jpg
 
 [node_r_jun_03]
 bg: assets/bg/clubroom.jpg
+fx: clear
 char_left: assets/characters/junior_panic.png
 shake: 0.5
 cv: assets/audio/cv_jun_r_jun_03.ogg
@@ -3590,6 +3614,7 @@ IF san_loss >= 80 THEN node_ending_ascendance ELSE node_ending_reset
 
 [node_r_abyss_start]
 bg: assets/bg/room.jpg
+fx: crt | curvature=0.06, scanlines=0.18, lines=270
 trans: dissolve
 duration: 2.0
 bgm: assets/audio/bgm_horror.ogg
@@ -3599,6 +3624,7 @@ shake: 0.6
 
 [node_r_abyss_01]
 bg: assets/bg/room.jpg
+fx: chromatic_aberration | strength=2.5, angle=0, animate=true, speed=1.2
 char_center: assets/characters/senior_fear.png
 cv: assets/audio/cv_pout.ogg
 學姐: 你在看哪裡？你在對誰說話？我真的是由 <color=#55FF55>C++</color> 類別建構出來的實體嗎？
@@ -3606,6 +3632,7 @@ cv: assets/audio/cv_pout.ogg
 
 [node_r_abyss_02]
 bg: assets/bg/room.jpg
+fx: clear
 char_left: assets/characters/junior_panic.png
 char_right: assets/characters/president_mad.png
 active_char: right
@@ -3734,6 +3761,7 @@ bgm: assets/audio/bgm_suspense.ogg
 
 [node_ending_true]
 bg: assets/bg/classroom.jpg
+fx: color_tint | mode=tint, color=#FFD700, strength=0.10
 cg: assets/cg/ending_true.png
 notify: achievement | 成就解鎖 | 傳奇工作室與靈魂伴侶
 trans: diamond
@@ -3746,6 +3774,7 @@ shake: 0.4
 
 [node_true_01]
 bg: assets/bg/classroom.jpg
+fx: vignette | strength=0.30, radius=0.5, softness=0.55
 cg: clear
 char_left: assets/characters/senior_happy.png
 char_right: assets/characters/junior_happy.png
@@ -3756,6 +3785,7 @@ cv: assets/audio/cv_senior_true_01.ogg
 
 [node_true_02]
 bg: assets/bg/classroom.jpg
+fx: clear
 char_left: assets/characters/senior_happy.png
 char_right: assets/characters/junior_smug.png
 active_char: right
@@ -4221,6 +4251,7 @@ bg: assets/bg/office.jpg
 
 [node_ending_pointer]
 bg: assets/bg/clubroom.jpg
+fx: film_grain | intensity=0.10, grain=2
 cg: assets/cg/ending_pointer.png
 notify: achievement | 成就解鎖 | 指針亡魂
 trans: dissolve
@@ -4232,12 +4263,14 @@ shake: 0.5
 
 [node_point_01]
 bg: assets/bg/clubroom.jpg
+fx: crt | curvature=0.08, scanlines=0.25, lines=270
 cg: clear
 旁白: 記憶體佔用持續飆升至物理極限。作業系統徹底凍結，螢幕只剩下一行行<shake>無限遞迴的調用棧</shake>。
 -> node_point_02
 
 [node_point_02]
 bg: assets/bg/clubroom.jpg
+fx: clear
 char_left: assets/characters/senior_fear.png
 cv: assets/audio/cv_pout.ogg
 學姐: 我... 找不到返回的指令週期了... 記憶體被鎖死，我<color=#FF5555>出不去了</color>...
@@ -4498,6 +4531,7 @@ bg: assets/bg/night_street.jpg
 
 [node_ending_ascendance]
 bg: assets/bg/hallway.jpg
+fx: color_tint | mode=tint, color=#AA55FF, strength=0.14
 cg: assets/cg/ending_ascendance.png
 notify: achievement | 成就解鎖 | 數位飛升
 trans: dissolve
@@ -4509,6 +4543,7 @@ weather: sakura
 
 [node_asc_01]
 bg: assets/bg/hallway.jpg
+fx: chromatic_aberration | strength=2, angle=0, animate=true, speed=1
 cg: clear
 char_left: assets/characters/junior_smile.png
 cv: assets/audio/cv_jun_asc_01.ogg
@@ -4517,6 +4552,7 @@ cv: assets/audio/cv_jun_asc_01.ogg
 
 [node_asc_02]
 bg: assets/bg/hallway.jpg
+fx: clear
 我: 意識被分散寫入十萬個動態著色器管線中，時間的流速被放慢了數億倍。
 -> node_asc_03
 
@@ -4596,6 +4632,7 @@ bg: assets/bg/datastream.jpg
 
 [node_ending_survivor]
 bg: assets/bg/station.jpg
+fx: film_grain | intensity=0.08, grain=2
 cg: assets/cg/ending_survivor.png
 notify: achievement | 成就解鎖 | 孤獨生還者
 trans: wipe_left
@@ -4607,12 +4644,14 @@ weather: rain
 
 [node_surv_01]
 bg: assets/bg/station.jpg
+fx: vignette | strength=0.40, radius=0.5, softness=0.55
 cg: clear
 旁白: 大火燒毀了地下舊機房。所有實體硬碟與二進位備份化為烏有。
 -> node_surv_02
 
 [node_surv_02]
 bg: assets/bg/station.jpg
+fx: clear
 我: 學姐、社長與羽月... 他們的社團登記紀錄與學籍，在一夜之間被校務系統<shake>抹除得乾乾淨淨</shake>。
 -> node_surv_03
 
@@ -4687,6 +4726,7 @@ bg: assets/bg/office.jpg
 
 [node_ending_reset]
 bg: assets/bg/room.jpg
+fx: color_tint | mode=sepia, strength=0.28
 cg: assets/cg/ending_reset.png
 notify: achievement | 成就解鎖 | 強制重置
 trans: clock
@@ -4705,6 +4745,7 @@ cg: clear
 
 [node_res_02]
 bg: assets/bg/room.jpg
+fx: clear
 旁白: 我拔下了主機的電源插頭，用螺絲起子強行擊穿了主硬碟的磁區盤片。
 -> node_res_03
 

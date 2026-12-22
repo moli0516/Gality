@@ -13,7 +13,10 @@ Exit code 0 only when all required invariants hold.
 
 import argparse
 import json
+import os
+import subprocess
 import sys
+import tempfile
 
 
 TEXT_FIELDS = ("speaker", "text", "cv")
@@ -26,21 +29,78 @@ def load_nodes(path):
     return data, {n["id"]: n for n in data.get("nodes", [])}
 
 
+def load_baseline_from_ref(ref):
+    story_path = "assets/scripts/main_story_multi.gality"
+    source = subprocess.run(
+        ["git", "show", f"{ref}:{story_path}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = os.path.join(tmp, "baseline.gality")
+        json_path = os.path.join(tmp, "baseline.json")
+        with open(src_path, "w", encoding="utf-8") as f:
+            f.write(source)
+        subprocess.run(
+            [
+                sys.executable,
+                "devtools/scripts/gality_compiler.py",
+                src_path,
+                json_path,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        with open(json_path, encoding="utf-8") as f:
+            return json.load(f)
+
+
 def choice_texts(node):
     return [c.get("text", "") for c in node.get("choices", [])]
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("baseline", nargs="?", default="/tmp/demo_baseline.json")
-    parser.add_argument("current", nargs="?", default="assets/scripts/demo_long.json")
+    parser.add_argument(
+        "baseline",
+        nargs="?",
+        default=None,
+        help="Baseline JSON path (or current JSON path when --baseline-ref is used)",
+    )
+    parser.add_argument(
+        "--baseline-ref",
+        help="Compile the baseline story from this git ref (e.g. origin/master)",
+    )
+    parser.add_argument(
+        "current",
+        nargs="?",
+        default=None,
+        help="Current JSON path (default: assets/scripts/demo_long.json)",
+    )
+    parser.add_argument(
+        "--allow-added-nodes",
+        action="store_true",
+        help="Do not fail when added node ids are present",
+    )
     args = parser.parse_args()
 
-    baseline_doc, baseline = load_nodes(args.baseline)
-    current_doc, current = load_nodes(args.current)
+    if args.baseline_ref:
+        baseline_doc = load_baseline_from_ref(args.baseline_ref)
+        baseline = {n["id"]: n for n in baseline_doc.get("nodes", [])}
+        baseline_label = f"git ref {args.baseline_ref}"
+        current_path = args.current or args.baseline or "assets/scripts/demo_long.json"
+    else:
+        baseline_path = args.baseline or "/tmp/demo_baseline.json"
+        baseline_doc, baseline = load_nodes(baseline_path)
+        baseline_label = baseline_path
+        current_path = args.current or "assets/scripts/demo_long.json"
 
-    print(f"Baseline: {args.baseline} ({len(baseline)} nodes)")
-    print(f"Current : {args.current} ({len(current)} nodes)")
+    current_doc, current = load_nodes(current_path)
+
+    print(f"Baseline: {baseline_label} ({len(baseline)} nodes)")
+    print(f"Current : {current_path} ({len(current)} nodes)")
     print(f"Start   : {baseline_doc.get('start')} -> {current_doc.get('start')}")
     print(
         "Persistence: "
@@ -80,6 +140,8 @@ def main():
     print("\n=== ADDED NODES ===")
     if not added:
         print("NONE (0 added)")
+    else:
+        print(f"ADDED_NODE_COUNT {len(added)}")
     for nid in added:
         n = current[nid]
         print(f"ADDED {nid} type={n.get('type')} speaker={n.get('speaker', '')!r}")
@@ -127,8 +189,10 @@ def main():
     print(f"REPORTED_FIELD_CHANGES {report_changes}")
     print(f"OTHER_FIELD_CHANGES {other_changes}")
 
-    ok = not removed and text_diffs == 0
+    ok = not removed and text_diffs == 0 and (args.allow_added_nodes or not added)
     print("\n=== RESULT ===")
+    if added and not args.allow_added_nodes:
+        print(f"FAIL: {len(added)} added node(s) without --allow-added-nodes")
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
