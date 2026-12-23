@@ -42,6 +42,9 @@
 #include "../src/story/ScriptLoader.hpp"
 #include "../src/story/StoryExecutor.hpp"
 #include "../src/story/StoryNode.hpp"
+#ifdef GALITY_DEV_BUILD
+#include "../src/story/DebugJump.hpp"
+#endif
 
 using json = nlohmann::json;
 
@@ -750,6 +753,45 @@ static void testActiveCharSemantics() {
           "Persist absent active_char keeps previous slot");
 }
 
+#ifdef GALITY_DEV_BUILD
+static void testDebugJumpReset() {
+    CharacterStageState stage;
+    StoryNode populated;
+    setBase(populated, CharSlot::Center, "jump_base.png");
+    setPart(populated, CharSlot::Center, CharacterPartKind::Mouth, "jump_mouth.png");
+    populated.activeSlotSpecified = true;
+    populated.activeSlot = CharSlot::Left;
+    stage.applyNode(populated);
+
+    Blackboard bb;
+    bb.setInt("favor", 7);
+    StoryExecutor executor(bb);
+    auto root = std::make_shared<StoryNode>("root", NodeType::Dialogue);
+    auto mid = std::make_shared<StoryNode>("mid", NodeType::Dialogue);
+    auto target = std::make_shared<StoryNode>("target", NodeType::Dialogue);
+    root->defaultNext = mid;
+    mid->defaultNext = target;
+    executor.start(root);
+    executor.advance();
+    check(executor.canRollback(),
+          "Debug jump test starts with rollback history");
+
+    bool resetCalled = false;
+    gality::debug::jumpToNodeForDebug(stage, executor, target, [&]() {
+        resetCalled = true;
+        executor.updatePresentationState("", "", {}, {}, std::nullopt, "none", "", {});
+    });
+    check(resetCalled, "Debug jump invokes presentation reset");
+    check(stage.slots().empty() && stage.parts().empty() &&
+          !stage.activeSlot().has_value(),
+          "Debug jump clears stage, parts and active slot");
+    check(!executor.canRollback(), "Debug jump clears rollback history");
+    check(executor.getCurrentNode() && executor.getCurrentNode()->id == "target",
+          "Debug jump applies target node");
+    check(bb.getInt("favor") == 7, "Debug jump keeps Blackboard variables");
+}
+#endif
+
 static void testRestartReset() {
     for (CharPersistenceMode mode : {CharPersistenceMode::Persist, CharPersistenceMode::Legacy}) {
         CharacterStageState stage;
@@ -1333,6 +1375,9 @@ int main() {
     testBlinkController();
     testMouthController();
     testRendererPartsAndFallback(tmpDir);
+#ifdef GALITY_DEV_BUILD
+    testDebugJumpReset();
+#endif
 
     std::error_code ec;
     std::filesystem::remove_all(tmpDir, ec);

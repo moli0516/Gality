@@ -71,6 +71,7 @@
 #include "render/DebugOverlay.hpp"
 #include "render/NodeGraphViewer.hpp"
 #include "editor/ThemeEditor.hpp"
+#include "story/DebugJump.hpp"
 #endif
 
 namespace fs = std::filesystem;
@@ -230,6 +231,50 @@ struct GalityApp {
             fxChain.activeStates()
         );
     }
+
+#ifdef GALITY_DEV_BUILD
+    void resetPresentationForDebugJump() {
+        layerRenderer.clearBackground();
+        previousBgPath.clear();
+        layerRenderer.setCG("");
+        weatherSystem.setWeather(WeatherType::None);
+        currentWeatherStr = "none";
+        fxChain.clear();
+        notificationUI.clear();
+        dialogueBox.resetModes();
+        dialogueBox.setText("", "");
+        audioManager.stopVoice();
+        audioManager.stopBGM();
+        currentPlayingBgm.clear();
+        currentSlots.clear();
+        currentSlotParts.clear();
+        currentActiveSlot = std::nullopt;
+        layerRenderer.updateCharacters(currentSlots, currentActiveSlot, currentSlotParts);
+        resetLayeredPartControllers();
+        lastSyncedNodeId.clear();
+        executor.updatePresentationState(
+            previousBgPath,
+            layerRenderer.getCurrentCG(),
+            currentSlots,
+            currentSlotParts,
+            currentActiveSlot,
+            currentWeatherStr,
+            currentPlayingBgm,
+            fxChain.activeStates()
+        );
+    }
+
+    void debugJumpToNode(const std::shared_ptr<StoryNode>& node) {
+        if (!node) return;
+        gality::debug::jumpToNodeForDebug(
+            characterStage,
+            executor,
+            node,
+            [this]() { resetPresentationForDebugJump(); }
+        );
+        syncCurrentNodeState(false, false);
+    }
+#endif
 
     void updateLayeredPartControllers(float deltaTime) {
         const bool speaking = (dialogueBox.isTyping() && !dialogueBox.isSkipHeld()) ||
@@ -1395,8 +1440,8 @@ struct GalityApp {
                 }
                 if (const auto* mouseBtn = event->getIf<sf::Event::MouseButtonPressed>()) {
                     if (mouseBtn->button == sf::Mouse::Button::Left) {
-                        nodeGraphViewer.handleMouseClick(logicalMousePosI, nodeIndexMap, executor, [this]() {
-                            syncCurrentNodeState(false, false);
+                        nodeGraphViewer.handleMouseClick(logicalMousePosI, nodeIndexMap, executor, [this](const std::shared_ptr<StoryNode>& node) {
+                            debugJumpToNode(node);
                         });
                     }
                 }
@@ -1415,8 +1460,8 @@ struct GalityApp {
                 }
                 if (const auto* mouseBtn = event->getIf<sf::Event::MouseButtonPressed>()) {
                     if (mouseBtn->button == sf::Mouse::Button::Left) {
-                        debugOverlay.handleMouseClick(logicalMousePosI, executor, blackboard, [this]() {
-                            syncCurrentNodeState(false, false);
+                        debugOverlay.handleMouseClick(logicalMousePosI, executor, blackboard, [this](const std::shared_ptr<StoryNode>& node) {
+                            debugJumpToNode(node);
                         });
                     }
                 }
@@ -1437,8 +1482,8 @@ struct GalityApp {
                     debugOverlay.handleTextEntered(textEvt->unicode, blackboard);
                 }
                 if (const auto* keyBtn = event->getIf<sf::Event::KeyPressed>()) {
-                    if (debugOverlay.handleKeyPressed(keyBtn->code, executor, nodeIndexMap, [this]() {
-                        syncCurrentNodeState(false, false);
+                    if (debugOverlay.handleKeyPressed(keyBtn->code, executor, nodeIndexMap, [this](const std::shared_ptr<StoryNode>& node) {
+                        debugJumpToNode(node);
                     }, blackboard)) {
                         continue;
                     }

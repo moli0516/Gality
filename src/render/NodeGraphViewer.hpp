@@ -885,8 +885,8 @@ public:
     // ========================================================================
     void handleMouseClick(const sf::Vector2i& mousePos,
                           const std::unordered_map<std::string, std::shared_ptr<StoryNode>>& nodeRegistry,
-                          StoryExecutor& executor,
-                          std::function<void()> onNodeJumped)
+                          StoryExecutor& /*executor*/,
+                          std::function<void(const std::shared_ptr<StoryNode>&)> onNodeJumped)
     {
         if (!isVisible) return;
         sf::Vector2f mPos(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
@@ -966,8 +966,7 @@ public:
                     highlightedPath.clear();
                 }
 
-                executor.jumpToNode(node);
-                if (onNodeJumped) onNodeJumped();
+                if (onNodeJumped) onNodeJumped(node);
                 break;
             }
         }
