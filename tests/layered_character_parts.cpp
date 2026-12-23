@@ -697,6 +697,59 @@ static void testLegacyAndPersistModes() {
           "Persist mode empty base clears only that slot and its parts");
 }
 
+static void testActiveCharSemantics() {
+    json script = {
+        {"start", "node_none"},
+        {"nodes", json::array({
+            {{"id", "node_none"}, {"active_char", "none"}, {"text", "none"}, {"next", "node_empty"}},
+            {{"id", "node_empty"}, {"active_char", ""}, {"text", "empty"}, {"next", "node_unknown"}},
+            {{"id", "node_unknown"}, {"active_char", "narrator"}, {"text", "unknown"}, {"next", "node_absent"}},
+            {{"id", "node_absent"}, {"text", "absent"}, {"next", ""}}
+        })}
+    };
+    auto root = ScriptLoader::parseScriptJson(script);
+    auto emptyNode = root ? root->defaultNext : nullptr;
+    auto unknownNode = emptyNode ? emptyNode->defaultNext : nullptr;
+    auto absentNode = unknownNode ? unknownNode->defaultNext : nullptr;
+
+    check(root && root->activeSlotSpecified && !root->activeSlot.has_value(),
+          "ScriptLoader maps active_char none to explicit cleared slot");
+    check(emptyNode && emptyNode->activeSlotSpecified && !emptyNode->activeSlot.has_value(),
+          "ScriptLoader maps empty active_char to explicit cleared slot");
+    check(unknownNode && unknownNode->activeSlotSpecified && !unknownNode->activeSlot.has_value(),
+          "ScriptLoader maps unknown active_char to explicit cleared slot");
+    check(absentNode && !absentNode->activeSlotSpecified,
+          "ScriptLoader leaves absent active_char unspecified");
+
+    if (!root || !emptyNode || !unknownNode || !absentNode) return;
+
+    CharacterStageState legacy;
+    legacy.setMode(CharPersistenceMode::Legacy);
+    auto checkLegacyClears = [&](const StoryNode& node, const std::string& name) {
+        legacy.restore({}, {}, CharSlot::Left);
+        legacy.applyNode(node);
+        check(!legacy.activeSlot().has_value(), name);
+    };
+    checkLegacyClears(*root, "Legacy active_char none clears active slot");
+    checkLegacyClears(*emptyNode, "Legacy empty active_char clears active slot");
+    checkLegacyClears(*unknownNode, "Legacy unknown active_char clears active slot");
+
+    legacy.restore({}, {}, CharSlot::Left);
+    legacy.applyNode(*absentNode);
+    check(legacy.activeSlot().has_value() && *legacy.activeSlot() == CharSlot::Center,
+          "Legacy absent active_char still defaults to center");
+
+    CharacterStageState persist;
+    persist.restore({}, {}, CharSlot::Left);
+    persist.applyNode(*root);
+    check(!persist.activeSlot().has_value(),
+          "Persist active_char none clears active slot");
+    persist.restore({}, {}, CharSlot::Left);
+    persist.applyNode(*absentNode);
+    check(persist.activeSlot().has_value() && *persist.activeSlot() == CharSlot::Left,
+          "Persist absent active_char keeps previous slot");
+}
+
 static void testRestartReset() {
     for (CharPersistenceMode mode : {CharPersistenceMode::Persist, CharPersistenceMode::Legacy}) {
         CharacterStageState stage;
@@ -1172,6 +1225,66 @@ static void testRendererPartsAndFallback(const std::filesystem::path& tmpDir) {
           " inactive g=" + std::to_string(inactivePartPixel.g) +
           " r=" + std::to_string(inactivePartPixel.r));
 
+    std::map<CharSlot, std::string> threeSlots{
+        {CharSlot::Left, basePath},
+        {CharSlot::Center, basePath},
+        {CharSlot::Right, basePath}
+    };
+    std::map<CharSlot, CharacterParts> threeParts{
+        {CharSlot::Left, CharacterParts{"", "", overlayPath}},
+        {CharSlot::Center, CharacterParts{"", "", overlayPath}},
+        {CharSlot::Right, CharacterParts{"", "", overlayPath}}
+    };
+    LayerRenderer noActive(cache);
+    noActive.setScaleFactors(1.0f, 1.0f, 1.0f, 0.0f);
+    noActive.updateCharacters(threeSlots, std::nullopt);
+    const auto noActiveBaseImg = renderLayer(noActive, 600, 200);
+    const auto baseLeft = noActiveBaseImg.getPixel(sf::Vector2u(150, 100));
+    const auto baseCenter = noActiveBaseImg.getPixel(sf::Vector2u(300, 100));
+    const auto baseRight = noActiveBaseImg.getPixel(sf::Vector2u(450, 100));
+    check(baseLeft == baseCenter && baseCenter == baseRight &&
+          baseCenter.r > 100 && baseCenter.r < 200 && baseCenter.g < 30,
+          "No active slot dims every base slot equally",
+          "r=" + std::to_string(baseCenter.r) +
+          " g=" + std::to_string(baseCenter.g));
+
+    noActive.updateCharacters(threeSlots, CharSlot::Center);
+    const auto activeBaseImg = renderLayer(noActive, 600, 200);
+    const auto activeBaseLeft = activeBaseImg.getPixel(sf::Vector2u(150, 100));
+    const auto activeBaseCenter = activeBaseImg.getPixel(sf::Vector2u(300, 100));
+    const auto activeBaseRight = activeBaseImg.getPixel(sf::Vector2u(450, 100));
+    check(activeBaseCenter.r > 230 &&
+          activeBaseLeft.r < activeBaseCenter.r - 50 &&
+          activeBaseRight.r < activeBaseCenter.r - 50,
+          "Active slot keeps only other base slots dimmed",
+          "left r=" + std::to_string(activeBaseLeft.r) +
+          " center r=" + std::to_string(activeBaseCenter.r) +
+          " right r=" + std::to_string(activeBaseRight.r));
+
+    noActive.updateCharacters(threeSlots, std::nullopt, threeParts);
+    const auto noActivePartImg = renderLayer(noActive, 600, 200);
+    const auto partLeft = noActivePartImg.getPixel(sf::Vector2u(150, 100));
+    const auto partCenter = noActivePartImg.getPixel(sf::Vector2u(300, 100));
+    const auto partRight = noActivePartImg.getPixel(sf::Vector2u(450, 100));
+    check(partLeft == partCenter && partCenter == partRight &&
+          partCenter.g > 100 && partCenter.g < 200 && partCenter.r < 80,
+          "No active slot dims every part slot equally",
+          "r=" + std::to_string(partCenter.r) +
+          " g=" + std::to_string(partCenter.g));
+
+    noActive.updateCharacters(threeSlots, CharSlot::Center, threeParts);
+    const auto activePartImg = renderLayer(noActive, 600, 200);
+    const auto activePartLeft = activePartImg.getPixel(sf::Vector2u(150, 100));
+    const auto activePartCenter = activePartImg.getPixel(sf::Vector2u(300, 100));
+    const auto activePartRight = activePartImg.getPixel(sf::Vector2u(450, 100));
+    check(activePartCenter.g > 230 &&
+          activePartLeft.g < activePartCenter.g - 50 &&
+          activePartRight.g < activePartCenter.g - 50,
+          "Active slot keeps only other part slots dimmed",
+          "left g=" + std::to_string(activePartLeft.g) +
+          " center g=" + std::to_string(activePartCenter.g) +
+          " right g=" + std::to_string(activePartRight.g));
+
     std::map<CharSlot, std::string> baseOnlySlots{{CharSlot::Center, basePath}};
     LayerRenderer baseOnly(cache);
     baseOnly.setScaleFactors(1.0f, 1.0f, 1.0f, 0.0f);
@@ -1212,6 +1325,7 @@ int main() {
     testCharPersistenceDirective(tmpDir);
     testPersistenceAndClearing();
     testLegacyAndPersistModes();
+    testActiveCharSemantics();
     testRestartReset();
     testSaveLoadAndRollback(tmpDir);
     testSaveLoadAndRollbackModes(tmpDir);

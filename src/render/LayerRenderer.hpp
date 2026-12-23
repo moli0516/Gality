@@ -64,7 +64,10 @@ private:
     }
 
     static sf::Color colorForSlot(const std::optional<CharSlot>& activeSlot, CharSlot slot) {
-        if (!activeSlot.has_value() || activeSlot.value() == slot) {
+        if (!activeSlot.has_value()) {
+            return sf::Color(140, 140, 150, 220);
+        }
+        if (activeSlot.value() == slot) {
             return sf::Color(255, 255, 255, 255);
         }
         return sf::Color(140, 140, 150, 220);
@@ -276,6 +279,10 @@ public:
     void update(float /*dt*/) {}
 
     // ===== 背景 =====
+    void clearBackground() {
+        currentBgPath.clear();
+    }
+
     void setBackground(const std::string& path) {
         if (path.empty() || path == currentBgPath) return;
         currentBgPath = path;
