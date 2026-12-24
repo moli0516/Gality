@@ -394,7 +394,7 @@ active_char: left
 -> next
 ```
 
-**Values**: `left`, `center`, `right`
+**Values**: `left`, `center`, `right`, `none` (or empty to clear)
 
 ### Visual Effect
 
@@ -434,17 +434,20 @@ Each node can switch the active character.
 
 ### No Active Character
 
-If `active_char` is not specified or set to a nonexistent slot:
+If `active_char` is `none`, empty, or any value other than `left`, `center`,
+`right`:
 
-- All characters are shown at full brightness
-- No dimming
+- No one is speaking
+- All visible characters are dimmed equally
+- No mouth animation plays
 
-**Use case**: Narration or scene-setting.
+**Use case**: An off-screen speaker.
 
 ### Persistence
 
-`active_char` persists between nodes. If you don't specify it, the previous
-value is used.
+`active_char` persists between nodes in persist mode. If you don't specify it,
+the previous value is used. In legacy mode, an omitted `active_char` resets to
+`center`.
 
 **Reset to none**:
 
@@ -462,12 +465,14 @@ active_char:
 Dimming colors are **hardcoded** in `LayerRenderer.hpp`. To customize:
 
 ```cpp
-// In LayerRenderer::updateCharacters()
-if (!activeSlot.has_value() || activeSlot.value() == slot) {
-    sprite.setColor(sf::Color(255, 255, 255, 255));  // Active
-} else {
-    sprite.setColor(sf::Color(140, 140, 150, 220));  // Inactive (dimmed)
+// In LayerRenderer::colorForSlot()
+if (!activeSlot.has_value()) {
+    return sf::Color(140, 140, 150, 220);  // No active speaker (all dimmed)
 }
+if (activeSlot.value() == slot) {
+    return sf::Color(255, 255, 255, 255);  // Active
+}
+return sf::Color(140, 140, 150, 220);      // Inactive (dimmed)
 ```
 
 Modify and rebuild.
@@ -1103,15 +1108,15 @@ rejects any missing part file before the game can run.
 
 **Possible causes**:
 
-1. `active_char` not specified
-2. `active_char` doesn't match a visible slot
+1. `active_char` is `none`, empty, or doesn't match `left`/`center`/`right` — no one is active, so all visible characters are dimmed equally
+2. `active_char` isn't set to a visible speaking slot
 3. Dimming colors modified in `LayerRenderer.hpp`
 
-**Fix**: Check the script's `active_char` directive.
+**Fix**: Set `active_char: left`/`center`/`right` for a visible speaking slot, or check the dimming colors.
 
 ### "Voice doesn't pan left/right"
 
-**Cause**: `active_char` not specified, or panning disabled.
+**Cause**: no active slot (`active_char` is `none`, empty, or not `left`/`center`/`right`), `active_char` is `center`, or panning disabled.
 
 **Fix**: Specify `active_char: left` (or right) before the `cv:` directive.
 
@@ -1220,7 +1225,7 @@ char_center: assets/characters/president_normal.png
 char_right: assets/characters/junior_normal.png
 
 // Active speaker (dims others)
-active_char: left | center | right
+active_char: left | center | right | none
 
 // Voice (panned by active_char)
 cv: assets/audio/cv_01.ogg

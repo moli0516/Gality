@@ -765,6 +765,7 @@ active_char: left
 **Effect**:
 - Active character is shown at full brightness
 - Others are dimmed
+- `none` (or any value other than `left`/`center`/`right`) means nobody is speaking: all visible characters are dimmed equally, typically for an off-screen speaker.
 
 ### `weather`
 

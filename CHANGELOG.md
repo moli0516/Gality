@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Fixed — active_char none and F1/F2 debug jump
+
+- **`active_char: none`** — explicit `none`, empty, or unknown values now clear
+  the active slot in legacy mode too; when no slot is active, every visible
+  character base and layered part renders with the inactive
+  `(140, 140, 150, 220)` tint, no mouth animation plays, and voice stays
+  centered.
+- **F1/F2 debug jump** — DebugOverlay Node Jumper and NodeGraphViewer card
+  jumps now reset presentation state (character stage/parts/active slot,
+  blink/mouth controllers, background, CG, FX chain, weather, notifications,
+  typewriter/auto/skip/hidden, voice and BGM) and clear rollback history before
+  applying the target node, while keeping Blackboard variables and flags.
+  Choice targets reset and show choices with no presentation applied.
+- **Tests** — `tests/layered_character_parts.cpp` covers legacy `active_char`
+  clearing, headless no-active-slot dimming for bases and parts, and
+  debug-jump reset/history/variable behavior.
+- **Docs** — `docs/script_language.md`, `docs/character_guide.md`, and
+  `docs/architecture.md` updated for no-active-speaker dimming and F1/F2 jump
+  behavior.
+
 ### Added — FX Registry
 
 - **`FXBase` / `FXRegistry` / `FXChain`** — abstract effect interface, Meyers

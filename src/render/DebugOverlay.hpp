@@ -219,9 +219,9 @@ public:
         }
     }
 
-    bool handleKeyPressed(sf::Keyboard::Key key, StoryExecutor& executor,
+    bool handleKeyPressed(sf::Keyboard::Key key, StoryExecutor& /*executor*/,
                           const std::unordered_map<std::string, std::shared_ptr<StoryNode>>& nodeIndexMap,
-                          std::function<void()> onNodeJumped,
+                          std::function<void(const std::shared_ptr<StoryNode>&)> onNodeJumped,
                           Blackboard& blackboard)
     {
         if (!isVisible) return false;
@@ -251,9 +251,8 @@ public:
                 if (selectedNodeIndex >= 0 && selectedNodeIndex < static_cast<int>(cachedNodeEntries.size())) {
                     const auto& targetEntry = cachedNodeEntries[selectedNodeIndex];
                     if (targetEntry.nodePtr) {
-                        executor.jumpToNode(targetEntry.nodePtr);
                         log("[Debug] Jumped to node: " + targetEntry.id);
-                        if (onNodeJumped) onNodeJumped();
+                        if (onNodeJumped) onNodeJumped(targetEntry.nodePtr);
                         return true;
                     }
                 }
@@ -262,9 +261,9 @@ public:
         return false;
     }
 
-    bool handleMouseClick(const sf::Vector2i& mousePos, StoryExecutor& executor,
+    bool handleMouseClick(const sf::Vector2i& mousePos, StoryExecutor& /*executor*/,
                           Blackboard& blackboard,
-                          std::function<void()> onNodeJumped)
+                          std::function<void(const std::shared_ptr<StoryNode>&)> onNodeJumped)
     {
         if (!isVisible) return false;
         sf::Vector2f mPos(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
@@ -316,9 +315,8 @@ public:
             for (size_t i = 0; i < cachedNodeEntries.size(); ++i) {
                 if (cachedNodeEntries[i].bounds.contains(mPos)) {
                     selectedNodeIndex = static_cast<int>(i);
-                    executor.jumpToNode(cachedNodeEntries[i].nodePtr);
                     log("[Debug] Jumped to node: " + cachedNodeEntries[i].id);
-                    if (onNodeJumped) onNodeJumped();
+                    if (onNodeJumped) onNodeJumped(cachedNodeEntries[i].nodePtr);
                     return true;
                 }
             }

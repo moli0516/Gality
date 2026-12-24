@@ -277,7 +277,7 @@ private:
 - Scale background to fit 1920×1080
 - Scale character sprites to 95% of screen height
 - Position character slots at 25% / 50% / 75%
-- Apply `active_char` dimming (non-speakers get `140, 140, 150` tint)
+- Apply `active_char` dimming (non-speakers get `140, 140, 150` tint; with no active slot every slot gets the same tint)
 
 **Character auto-scaling:**
 
@@ -482,6 +482,23 @@ Presentation layers updated
 ```
 
 **The entire chain is synchronous.** No promises, no async, no callbacks. Just a `while` loop.
+
+### F1/F2 jump behavior
+
+The F1 Node Jumper (DebugOverlay) and F2 NodeGraphViewer card click are
+dev-only tools (`GALITY_DEV_BUILD`). On a debug jump, the engine resets:
+
+- character stage, layered parts, active slot, blink and mouth controllers
+- background, CG, FX chain, weather, and notifications
+- typewriter state and auto, skip, and hidden dialogue modes
+- current voice and BGM
+
+Rollback history is cleared, then the target node is applied with
+`syncCurrentNodeState(false, false)`. Blackboard variables and flags are kept.
+Earlier FX chain state, earlier variables/mutations, earlier characters,
+earlier BGM, and earlier CG are not reconstructed. Jumping to a Choice target
+resets presentation and shows the choices only; no presentation is applied for
+that node.
 
 ---
 

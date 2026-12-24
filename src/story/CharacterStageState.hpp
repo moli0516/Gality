@@ -79,8 +79,11 @@ private:
             if (!part.empty()) parts_[slot] = part;
         }
 
-        activeSlot_ = (node.activeSlotSpecified && node.activeSlot.has_value())
-            ? node.activeSlot : std::optional<CharSlot>(CharSlot::Center);
+        if (node.activeSlotSpecified) {
+            activeSlot_ = node.activeSlot;
+        } else {
+            activeSlot_ = CharSlot::Center;
+        }
     }
 
     void applyNodePersist(const StoryNode& node) {
