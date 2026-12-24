@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Fixed — renderer texture lifetime
+
+- **Background/CG/character texture ownership** — `LayerRenderer` now keeps its
+  own `std::shared_ptr<sf::Texture>` for the background, CG, and each character
+  slot's base texture, so LRU cache eviction can no longer destroy a texture
+  still bound to a sprite (which rendered white). Replacing or clearing a
+  sprite releases the owned texture, and failed background/CG loads keep the
+  previous valid texture/path instead of entering the 1×1 empty-texture state.
+
 ### Fixed — active_char none and F1/F2 debug jump
 
 - **`active_char: none`** — explicit `none`, empty, or unknown values now clear

@@ -267,13 +267,18 @@ private:
     LRUCache<std::string, std::shared_ptr<sf::Texture>>* textureCachePtr;
     sf::Texture emptyTexture;
     sf::Sprite bgSprite;
+    std::shared_ptr<sf::Texture> bgTexture;
+    std::shared_ptr<sf::Texture> cgTexture;
     std::map<CharSlot, sf::Sprite> characterSprites;
+    std::map<CharSlot, std::shared_ptr<sf::Texture>> characterTextures;
     std::map<CharSlot, std::string> currentSlotPaths;
 };
 ```
 
 **Responsibilities:**
 - Load textures via LRU cache
+- Own every texture currently bound to a sprite (background, CG, character
+  base, and layered part textures)
 - Scale background to fit 1920×1080
 - Scale character sprites to 95% of screen height
 - Position character slots at 25% / 50% / 75%
@@ -526,7 +531,7 @@ that node.
 
 **Gality's solution:** `LRUCache<std::string, std::shared_ptr<sf::Texture>>` with capacity 50.
 
-**Result:** Assets are loaded once, shared by pointer, and evicted when unused. Memory stays bounded even with 1000+ unique textures.
+**Result:** Assets are loaded once and shared by pointer. The LRU cache only governs unreferenced textures: `LayerRenderer` holds its own `shared_ptr` for every texture bound to a sprite, so eviction only drops the cache's reference and a displayed texture stays alive until it is replaced or cleared. Memory stays bounded even with 1000+ unique textures.
 
 **LRU implementation:**
 
