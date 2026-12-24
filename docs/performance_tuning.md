@@ -333,13 +333,13 @@ The LRU cache is the biggest memory lever:
 
 ```cpp
 // In main.cpp:
-LRUCache<std::string, std::shared_ptr<sf::Texture>> textureCache(50);
+LRUCache<std::string, std::shared_ptr<sf::Texture>> textureCache(30);
 ```
 
 | Cache Size | Memory | Use Case |
 |---|---|---|
 | **20** | ~30 MB | Low-end hardware |
-| **50** | ~60 MB | Default |
+| **30** | ~36 MB | Default |
 | **100** | ~120 MB | High-end hardware |
 
 **Formula:** Each cached texture averages ~1.2 MB (1920×1080 RGBA compressed).
@@ -349,7 +349,7 @@ LRUCache<std::string, std::shared_ptr<sf::Texture>> textureCache(50);
 #ifdef __EMSCRIPTEN__
     LRUCache<...> textureCache(20);   // Web: aggressive eviction
 #else
-    LRUCache<...> textureCache(50);   // Desktop: standard
+    LRUCache<...> textureCache(30);   // Desktop: standard
 #endif
 ```
 

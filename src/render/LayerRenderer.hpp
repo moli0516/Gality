@@ -18,12 +18,15 @@ private:
     std::string currentBgPath;
 
     sf::Sprite bgSprite;
+    std::shared_ptr<sf::Texture> bgTexture;
 
     // ⚠️ 新增：CG 覆蓋層
     std::string currentCgPath;
     sf::Sprite cgSprite;
+    std::shared_ptr<sf::Texture> cgTexture;
 
     std::map<CharSlot, sf::Sprite> characterSprites;
+    std::map<CharSlot, std::shared_ptr<sf::Texture>> characterTextures;
     std::map<CharSlot, std::string> currentSlotPaths;
 
     std::map<CharSlot, std::map<CharacterPartKind, sf::Sprite>> partSprites;
@@ -34,6 +37,7 @@ private:
     std::optional<CharSlot> activeSlotState;
     bool layeredPartsEnabled = true;
     std::unordered_set<std::string> loggedPartFailures;
+    std::unordered_set<std::string> loggedLoadFailures;
     size_t missingPartLogCount = 0;
 
     // ===== 對話框佔用的高度（僅用於參考，不再限制立繪大小） =====
@@ -98,6 +102,11 @@ private:
             }
             return nullptr;
         }
+    }
+
+    void logLoadFailureOnce(const std::string& message, const std::string& path) {
+        if (!loggedLoadFailures.insert(message + "\n" + path).second) return;
+        std::cerr << "[LayerRenderer] " << message << ": " << path << std::endl;
     }
 
     std::shared_ptr<sf::Texture> loadPartTexture(const std::string& path) {
@@ -188,6 +197,7 @@ private:
         for (auto it = currentSlotPaths.begin(); it != currentSlotPaths.end(); ) {
             if (newSlots.find(it->first) == newSlots.end() || newSlots.at(it->first).empty()) {
                 characterSprites.erase(it->first);
+                characterTextures.erase(it->first);
                 clearSlotParts(it->first);
                 it = currentSlotPaths.erase(it);
             } else {
@@ -198,24 +208,35 @@ private:
         for (const auto& [slot, path] : newSlots) {
             if (path.empty() || path == "none" || path == "clear") {
                 characterSprites.erase(slot);
+                characterTextures.erase(slot);
                 currentSlotPaths.erase(slot);
                 clearSlotParts(slot);
                 continue;
             }
 
             auto pathIt = currentSlotPaths.find(slot);
-            const bool changed = pathIt == currentSlotPaths.end() || pathIt->second != path;
+            const bool hasOwnedTexture =
+                characterTextures.find(slot) != characterTextures.end() &&
+                characterTextures.at(slot) != nullptr;
+            const bool changed = pathIt == currentSlotPaths.end() ||
+                                 pathIt->second != path ||
+                                 !hasOwnedTexture;
             if (changed) {
-                currentSlotPaths[slot] = path;
                 clearSlotParts(slot);
                 characterSprites.erase(slot);
-                auto texPtr = getOrLoadTexture(path);
-                if (texPtr) {
-                    sf::Sprite sprite(*texPtr);
-                    auto bounds = sprite.getLocalBounds();
-                    sprite.setOrigin(sf::Vector2f(bounds.size.x * 0.5f, bounds.size.y));
-                    characterSprites.insert_or_assign(slot, sprite);
+                characterTextures.erase(slot);
+                auto texPtr = getOrLoadTexture(path, false);
+                if (!texPtr) {
+                    logLoadFailureOnce("Failed to load texture", path);
+                    currentSlotPaths.erase(slot);
+                    continue;
                 }
+                currentSlotPaths[slot] = path;
+                characterTextures[slot] = std::move(texPtr);
+                sf::Sprite sprite(*characterTextures[slot]);
+                auto bounds = sprite.getLocalBounds();
+                sprite.setOrigin(sf::Vector2f(bounds.size.x * 0.5f, bounds.size.y));
+                characterSprites.insert_or_assign(slot, sprite);
             }
         }
 
@@ -281,16 +302,23 @@ public:
     // ===== 背景 =====
     void clearBackground() {
         currentBgPath.clear();
+        bgTexture.reset();
+        bgSprite.setTexture(emptyTexture, true);
     }
 
     void setBackground(const std::string& path) {
-        if (path.empty() || path == currentBgPath) return;
-        currentBgPath = path;
+        if (path.empty()) return;
+        if (path == currentBgPath && bgTexture) return;
 
-        auto texPtr = getOrLoadTexture(path);
-        if (texPtr) {
-            bgSprite.setTexture(*texPtr, true);
+        auto texPtr = getOrLoadTexture(path, false);
+        if (!texPtr) {
+            logLoadFailureOnce("Failed to load texture", path);
+            return;
         }
+
+        bgTexture = std::move(texPtr);
+        currentBgPath = path;
+        bgSprite.setTexture(*bgTexture, true);
     }
 
     void setBackground(const std::string& path, sf::Vector2u windowSize) {
@@ -309,20 +337,23 @@ public:
         // 清除 CG
         if (path.empty() || path == "clear" || path == "none") {
             currentCgPath.clear();
+            cgTexture.reset();
+            cgSprite.setTexture(emptyTexture, true);
             return;
         }
 
         // 同一路徑，不重載
-        if (path == currentCgPath) return;
-        currentCgPath = path;
+        if (path == currentCgPath && cgTexture) return;
 
-        auto texPtr = getOrLoadTexture(path);
-        if (texPtr) {
-            cgSprite.setTexture(*texPtr, true);
-        } else {
-            std::cerr << "[LayerRenderer] Failed to load CG: " << path << std::endl;
-            currentCgPath.clear();
+        auto texPtr = getOrLoadTexture(path, false);
+        if (!texPtr) {
+            logLoadFailureOnce("Failed to load CG", path);
+            return;
         }
+
+        cgTexture = std::move(texPtr);
+        currentCgPath = path;
+        cgSprite.setTexture(*cgTexture, true);
     }
 
     void setCG(const std::string& path, sf::Vector2u windowSize) {
