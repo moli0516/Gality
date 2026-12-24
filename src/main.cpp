@@ -174,7 +174,7 @@ struct GalityApp {
         , letterboxView()
         , sceneBuffer()
         , compositeBuffer()
-        , textureCache(30)     // ⚠️ 從 50 改為 100
+        , textureCache(30)     // Texture LRU capacity. LayerRenderer owns textures bound to active sprites, so eviction never invalidates a displayed texture; this value only bounds unreferenced cached textures.
         , executor(blackboard)
         , layerRenderer(textureCache)
         , weatherSystem(gality::logicalSize())
