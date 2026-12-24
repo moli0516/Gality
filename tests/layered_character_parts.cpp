@@ -1360,6 +1360,380 @@ static void testRendererPartsAndFallback(const std::filesystem::path& tmpDir) {
           "Disabling characterParts renders base sprite only");
 }
 
+static bool pixelNear(const sf::Image& img, unsigned x, unsigned y,
+                      sf::Color expected, int tolerance = 8) {
+    if (x >= img.getSize().x || y >= img.getSize().y) return false;
+    const auto p = img.getPixel(sf::Vector2u(x, y));
+    return std::abs(static_cast<int>(p.r) - static_cast<int>(expected.r)) <= tolerance &&
+           std::abs(static_cast<int>(p.g) - static_cast<int>(expected.g)) <= tolerance &&
+           std::abs(static_cast<int>(p.b) - static_cast<int>(expected.b)) <= tolerance &&
+           std::abs(static_cast<int>(p.a) - static_cast<int>(expected.a)) <= tolerance;
+}
+
+static void evictAllFromCache(LRUCache<std::string, std::shared_ptr<sf::Texture>>& cache) {
+    static int dummyCounter = 0;
+    for (size_t i = 0; i < cache.getCapacity(); ++i) {
+        cache.put("__evict_dummy_" + std::to_string(dummyCounter++),
+                  std::make_shared<sf::Texture>());
+    }
+}
+
+static std::weak_ptr<sf::Texture> takeTextureRef(
+        LRUCache<std::string, std::shared_ptr<sf::Texture>>& cache,
+        const std::string& path, const std::string& label) {
+    auto shared = cache.get(path);
+    check(shared.use_count() == 3,
+          label + " is shared between cache and renderer",
+          "use_count=" + std::to_string(shared.use_count()));
+    std::weak_ptr<sf::Texture> weak = shared;
+    shared.reset();
+    return weak;
+}
+
+static void testRendererTextureOwnership(const std::filesystem::path& tmpDir) {
+    const auto bgA = (tmpDir / "own_bg_a.png").string();
+    const auto bgB = (tmpDir / "own_bg_b.png").string();
+    const auto cgA = (tmpDir / "own_cg_a.png").string();
+    const auto missing = (tmpDir / "own_missing.png").string();
+    const auto neverExists = (tmpDir / "own_never_exists.png").string();
+    const sf::Color bgColor(200, 40, 40, 255);
+    const sf::Color bgColorB(40, 200, 40, 255);
+    const sf::Color cgColor(40, 40, 200, 255);
+    check(writePng(bgA, 16, 16, bgColor), "Wrote ownership bg A");
+    check(writePng(bgB, 16, 16, bgColorB), "Wrote ownership bg B");
+    check(writePng(cgA, 16, 16, cgColor), "Wrote ownership cg A");
+
+    // 1. Background survives cache eviction.
+    {
+        LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(2);
+        LayerRenderer renderer(cache);
+        renderer.setBackground(bgA);
+        auto weak = takeTextureRef(cache, bgA, "Background");
+        evictAllFromCache(cache);
+        check(!weak.expired() && weak.use_count() == 1,
+              "Background texture stays alive with renderer ownership after eviction",
+              "expired=" + std::to_string(weak.expired()) +
+              " use_count=" + std::to_string(weak.use_count()));
+        if (!weak.expired()) {
+            auto locked = weak.lock();
+            check(locked && locked->getSize().x > 1 && locked->getSize().y > 1,
+                  "Background texture is not the 1x1 empty texture");
+            const auto img = renderLayer(renderer);
+            check(pixelNear(img, 4, 4, bgColor),
+                  "Background still renders its original pixels after eviction");
+        }
+    }
+
+    // 2. CG survives cache eviction.
+    {
+        LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(2);
+        LayerRenderer renderer(cache);
+        renderer.setCG(cgA);
+        auto weak = takeTextureRef(cache, cgA, "CG");
+        evictAllFromCache(cache);
+        check(!weak.expired() && weak.use_count() == 1,
+              "CG texture stays alive with renderer ownership after eviction",
+              "expired=" + std::to_string(weak.expired()) +
+              " use_count=" + std::to_string(weak.use_count()));
+        if (!weak.expired()) {
+            auto locked = weak.lock();
+            check(locked && locked->getSize().x > 1 && locked->getSize().y > 1,
+                  "CG texture is not the 1x1 empty texture");
+            const auto img = renderLayer(renderer);
+            check(pixelNear(img, 4, 4, cgColor),
+                  "CG still renders its original pixels after eviction");
+        }
+    }
+
+    // 3. Character base textures survive cache eviction for every slot.
+    struct SlotCase {
+        CharSlot slot;
+        const char* name;
+        unsigned centerX;
+        sf::Color color;
+    };
+    const SlotCase slotCases[] = {
+        {CharSlot::Left, "left", 150, sf::Color(220, 30, 30, 255)},
+        {CharSlot::Center, "center", 300, sf::Color(30, 220, 30, 255)},
+        {CharSlot::Right, "right", 450, sf::Color(30, 30, 220, 255)}
+    };
+    for (const auto& c : slotCases) {
+        const auto basePath = (tmpDir / (std::string("own_base_") + c.name + ".png")).string();
+        check(writePng(basePath, 16, 16, c.color),
+              std::string("Wrote ownership base ") + c.name);
+        LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(2);
+        LayerRenderer renderer(cache);
+        renderer.setScaleFactors(1.0f, 1.0f, 1.0f, 0.0f);
+        std::map<CharSlot, std::string> slots{{c.slot, basePath}};
+        renderer.updateCharacters(slots, c.slot);
+        auto weak = takeTextureRef(cache, basePath,
+                                   std::string("Character base ") + c.name);
+        evictAllFromCache(cache);
+        check(!weak.expired() && weak.use_count() == 1,
+              std::string("Character base texture (") + c.name +
+                  ") stays alive with renderer ownership after eviction",
+              "expired=" + std::to_string(weak.expired()) +
+              " use_count=" + std::to_string(weak.use_count()));
+        if (!weak.expired()) {
+            auto locked = weak.lock();
+            check(locked && locked->getSize().x > 1 && locked->getSize().y > 1,
+                  std::string("Character base texture (") + c.name +
+                      ") is not the 1x1 empty texture");
+            const auto img = renderLayer(renderer, 600, 200);
+            check(pixelNear(img, c.centerX, 100, c.color),
+                  std::string("Character base (") + c.name +
+                      ") still renders its original pixels after eviction");
+        }
+    }
+
+    // 4. Replacing/clearing releases renderer ownership.
+    {
+        LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(2);
+        LayerRenderer renderer(cache);
+        renderer.setBackground(bgA);
+        auto bgWeakA = takeTextureRef(cache, bgA, "Background A");
+        evictAllFromCache(cache);
+        check(bgWeakA.use_count() == 1, "Background owned before replace");
+        renderer.setBackground(bgB);
+        check(bgWeakA.expired(), "Replacing background releases previous texture");
+        auto bgWeakB = takeTextureRef(cache, bgB, "Background B");
+        evictAllFromCache(cache);
+        check(bgWeakB.use_count() == 1, "Background B owned before clear");
+        renderer.clearBackground();
+        check(bgWeakB.expired(), "Clearing background releases texture");
+
+        renderer.setCG(cgA);
+        auto cgWeak = takeTextureRef(cache, cgA, "CG");
+        evictAllFromCache(cache);
+        check(cgWeak.use_count() == 1, "CG owned before clear");
+        renderer.setCG("");
+        check(cgWeak.expired(), "Empty CG path releases texture");
+
+        renderer.setCG(cgA);
+        cgWeak = takeTextureRef(cache, cgA, "CG reload");
+        evictAllFromCache(cache);
+        renderer.setCG("none");
+        check(cgWeak.expired(), "CG none releases texture");
+
+        renderer.setCG(cgA);
+        cgWeak = takeTextureRef(cache, cgA, "CG reload 2");
+        evictAllFromCache(cache);
+        renderer.setCG("clear");
+        check(cgWeak.expired(), "CG clear releases texture");
+
+        const auto baseA = (tmpDir / "own_base_replace_a.png").string();
+        const auto baseB = (tmpDir / "own_base_replace_b.png").string();
+        writePng(baseA, 16, 16, sf::Color(180, 80, 80, 255));
+        writePng(baseB, 16, 16, sf::Color(80, 180, 80, 255));
+
+        std::map<CharSlot, std::string> slotsA{{CharSlot::Center, baseA}};
+        renderer.updateCharacters(slotsA, CharSlot::Center);
+        auto baseWeakA = takeTextureRef(cache, baseA, "Character base A");
+        evictAllFromCache(cache);
+        check(baseWeakA.use_count() == 1, "Character base owned before replace");
+        std::map<CharSlot, std::string> slotsB{{CharSlot::Center, baseB}};
+        renderer.updateCharacters(slotsB, CharSlot::Center);
+        check(baseWeakA.expired(), "Replacing character slot releases previous base texture");
+
+        auto baseWeakB = takeTextureRef(cache, baseB, "Character base B");
+        evictAllFromCache(cache);
+        check(baseWeakB.use_count() == 1, "Character base B owned before none-clear");
+        std::map<CharSlot, std::string> slotsNone{{CharSlot::Center, "none"}};
+        renderer.updateCharacters(slotsNone, CharSlot::Center);
+        check(baseWeakB.expired(), "Clearing character slot with none releases base texture");
+
+        renderer.updateCharacters(slotsA, CharSlot::Center);
+        auto baseWeakC = takeTextureRef(cache, baseA, "Character base C");
+        evictAllFromCache(cache);
+        check(baseWeakC.use_count() == 1, "Character base owned before stage removal");
+        renderer.updateCharacters({}, std::nullopt);
+        check(baseWeakC.expired(), "Removing character slot from stage releases base texture");
+    }
+
+    // 5. Failed loads keep the previous valid texture/path.
+    {
+        LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(4);
+        LayerRenderer renderer(cache);
+        renderer.setBackground(bgA);
+        auto bgWeak = takeTextureRef(cache, bgA, "Background before failure");
+        renderer.setBackground(missing);
+        check(!bgWeak.expired(), "Failed background load keeps previous texture alive");
+        const auto imgAfterFailure = renderLayer(renderer);
+        check(pixelNear(imgAfterFailure, 4, 4, bgColor),
+              "Failed background load still renders previous background");
+        writePng(missing, 16, 16, bgColorB);
+        renderer.setBackground(missing);
+        const auto imgAfterRetry = renderLayer(renderer);
+        check(pixelNear(imgAfterRetry, 4, 4, bgColorB),
+              "Failed background path is retried instead of stuck on bad path");
+
+        renderer.setCG(cgA);
+        auto cgWeak = takeTextureRef(cache, cgA, "CG before failure");
+        renderer.setCG(neverExists);
+        check(renderer.getCurrentCG() == cgA,
+              "Failed CG load keeps previous CG path",
+              "path=" + renderer.getCurrentCG());
+        check(!cgWeak.expired(), "Failed CG load keeps previous texture alive");
+        const auto imgAfterCgFailure = renderLayer(renderer);
+        check(pixelNear(imgAfterCgFailure, 4, 4, cgColor),
+              "Failed CG load still renders previous CG above background");
+
+        LayerRenderer fresh(cache);
+        fresh.setBackground(neverExists);
+        const auto freshImg = renderLayer(fresh);
+        check(freshImg.getPixel(sf::Vector2u(0, 0)).a == 0 &&
+              freshImg.getPixel(sf::Vector2u(100, 100)).a == 0,
+              "Failed initial background load does not draw the 1x1 empty texture");
+        fresh.setCG(neverExists);
+        check(fresh.getCurrentCG().empty(),
+              "Failed initial CG load leaves CG path empty");
+    }
+}
+
+static void testInheritedBackgroundAcrossNodes(const std::filesystem::path& tmpDir) {
+    const auto bgPath = (tmpDir / "inherit_bg.png").string();
+    const auto basePath = (tmpDir / "inherit_base.png").string();
+    const sf::Color bgColor(30, 160, 210, 255);
+    const sf::Color baseColor(210, 160, 30, 255);
+    writePng(bgPath, 16, 16, bgColor);
+    writePng(basePath, 16, 16, baseColor);
+
+    LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(2);
+    LayerRenderer renderer(cache);
+    renderer.setScaleFactors(1.0f, 1.0f, 1.0f, 0.0f);
+    renderer.setBackground(bgPath);
+    auto bgWeak = takeTextureRef(cache, bgPath, "Inherited background");
+
+    std::map<CharSlot, std::string> slots{{CharSlot::Center, basePath}};
+    renderer.updateCharacters(slots, CharSlot::Center);
+    auto baseWeak = takeTextureRef(cache, basePath, "Inherited character base");
+
+    for (int i = 0; i < 8; ++i) {
+        const auto partPath =
+            (tmpDir / ("inherit_part_" + std::to_string(i) + ".png")).string();
+        writePng(partPath, 16, 16,
+                 sf::Color(static_cast<std::uint8_t>(40 + i * 20), 60, 200, 255));
+        std::map<CharSlot, CharacterParts> parts{
+            {CharSlot::Center, CharacterParts{partPath, "", ""}}
+        };
+        renderer.updateCharacters(slots, CharSlot::Center, parts);
+    }
+
+    check(!bgWeak.expired(), "Inherited background survives many expression loads");
+    check(!baseWeak.expired(), "Character base survives many expression loads");
+    if (!bgWeak.expired()) {
+        const auto img = renderLayer(renderer, 600, 200);
+        check(pixelNear(img, 10, 10, bgColor),
+              "Inherited background still renders after repeated evictions");
+    }
+}
+
+static void testRendererLRUStress(const std::filesystem::path& tmpDir) {
+    const auto bgPath = (tmpDir / "stress_bg.png").string();
+    const auto cgPath = (tmpDir / "stress_cg.png").string();
+    const auto leftPath = (tmpDir / "stress_left.png").string();
+    const auto centerPath = (tmpDir / "stress_center.png").string();
+    const auto rightPath = (tmpDir / "stress_right.png").string();
+    const sf::Color bgColor(90, 200, 90, 255);
+    const sf::Color cgColor(200, 90, 200, 255);
+    const sf::Color centerColor(90, 90, 220, 255);
+    writePng(bgPath, 16, 16, bgColor);
+    writePng(cgPath, 16, 16, cgColor);
+    writePng(leftPath, 16, 16, sf::Color(220, 90, 90, 255));
+    writePng(centerPath, 16, 16, centerColor);
+    writePng(rightPath, 16, 16, sf::Color(90, 220, 90, 255));
+
+    LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(30);
+    LayerRenderer renderer(cache);
+    renderer.setScaleFactors(1.0f, 1.0f, 1.0f, 0.0f);
+    renderer.setBackground(bgPath, sf::Vector2u(600, 200));
+    renderer.setCG(cgPath);
+    std::map<CharSlot, std::string> slots{
+        {CharSlot::Left, leftPath},
+        {CharSlot::Center, centerPath},
+        {CharSlot::Right, rightPath}
+    };
+    renderer.updateCharacters(slots, CharSlot::Center);
+
+    std::vector<std::weak_ptr<sf::Texture>> tracked;
+    for (const auto& path : {bgPath, cgPath, leftPath, centerPath, rightPath}) {
+        auto shared = cache.get(path);
+        tracked.push_back(shared);
+        shared.reset();
+    }
+
+    for (int i = 0; i < 35; ++i) {
+        const auto partPath =
+            (tmpDir / ("stress_part_" + std::to_string(i) + ".png")).string();
+        writePng(partPath, 16, 16,
+                 sf::Color(static_cast<std::uint8_t>(20 + i * 5), 120, 180, 255));
+        std::map<CharSlot, CharacterParts> parts{
+            {CharSlot::Center, CharacterParts{partPath, "", ""}}
+        };
+        renderer.updateCharacters(slots, CharSlot::Center, parts);
+    }
+
+    bool allAlive = true;
+    for (const auto& weak : tracked) {
+        if (weak.expired()) allAlive = false;
+    }
+    check(allAlive,
+          "Background, CG and 3 character bases survive 35 unique part loads");
+    if (allAlive) {
+        const auto img = renderLayer(renderer, 600, 200);
+        check(pixelNear(img, 4, 4, cgColor, 12) &&
+              pixelNear(img, 30, 10, bgColor, 12) &&
+              pixelNear(img, 300, 100, centerColor, 12),
+              "Stress render still shows CG, background and center character");
+    }
+}
+
+#ifdef GALITY_DEV_BUILD
+static void testDebugJumpRendererOwnership(const std::filesystem::path& tmpDir) {
+    const auto bgPath = (tmpDir / "jump_own_bg.png").string();
+    const auto cgPath = (tmpDir / "jump_own_cg.png").string();
+    const auto basePath = (tmpDir / "jump_own_base.png").string();
+    writePng(bgPath, 16, 16, sf::Color(120, 40, 180, 255));
+    writePng(cgPath, 16, 16, sf::Color(40, 120, 180, 255));
+    writePng(basePath, 16, 16, sf::Color(180, 120, 40, 255));
+
+    LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(4);
+    LayerRenderer renderer(cache);
+    renderer.setBackground(bgPath);
+    renderer.setCG(cgPath);
+    std::map<CharSlot, std::string> slots{{CharSlot::Left, basePath}};
+    renderer.updateCharacters(slots, CharSlot::Left);
+
+    auto bgWeak = takeTextureRef(cache, bgPath, "Jump background");
+    auto cgWeak = takeTextureRef(cache, cgPath, "Jump CG");
+    auto baseWeak = takeTextureRef(cache, basePath, "Jump character base");
+    evictAllFromCache(cache);
+    check(!bgWeak.expired() && !cgWeak.expired() && !baseWeak.expired(),
+          "Renderer owns bg/CG/base before debug jump");
+
+    CharacterStageState stage;
+    StoryNode populated;
+    setBase(populated, CharSlot::Left, basePath);
+    stage.applyNode(populated);
+    Blackboard bb;
+    StoryExecutor executor(bb);
+    auto root = std::make_shared<StoryNode>("root", NodeType::Dialogue);
+    auto target = std::make_shared<StoryNode>("target", NodeType::Dialogue);
+    root->defaultNext = target;
+    executor.start(root);
+    executor.advance();
+
+    gality::debug::jumpToNodeForDebug(stage, executor, target, [&]() {
+        renderer.clearBackground();
+        renderer.setCG("");
+        renderer.updateCharacters({}, std::nullopt);
+        executor.updatePresentationState("", "", {}, {}, std::nullopt, "none", "", {});
+    });
+    check(bgWeak.expired() && cgWeak.expired() && baseWeak.expired(),
+          "Debug jump reset releases renderer texture ownership");
+}
+#endif
+
 int main() {
     const auto tmpDir = makeTempDir();
     testThemeConfig();
@@ -1375,8 +1749,12 @@ int main() {
     testBlinkController();
     testMouthController();
     testRendererPartsAndFallback(tmpDir);
+    testRendererTextureOwnership(tmpDir);
+    testInheritedBackgroundAcrossNodes(tmpDir);
+    testRendererLRUStress(tmpDir);
 #ifdef GALITY_DEV_BUILD
     testDebugJumpReset();
+    testDebugJumpRendererOwnership(tmpDir);
 #endif
 
     std::error_code ec;
