@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Added — Auto-attached face parts
+
+- **Naming-convention face parts** — when a node sets a base character
+  (`char`, `char_left`/`char_center`/`char_right`), the compiler now looks for
+  `<base>_blink.<ext>` and `<base>_mouth_open.<ext>` in the same directory with
+  the same extension. Existing files are emitted as that slot's blink/mouth
+  parts exactly as if written explicitly; missing files are skipped silently.
+  Explicit `blink*`/`mouth*` directives (including empty values) override
+  derivation, `overlay_*` is never derived, and existing scripts compile to
+  identical JSON.
+
 ### Fixed — renderer texture lifetime
 
 - **Background/CG/character texture ownership** — `LayerRenderer` now keeps its

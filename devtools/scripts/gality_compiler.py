@@ -2,9 +2,21 @@ import re
 import json
 import os
 import sys
+from pathlib import Path, PurePosixPath
 
 FX_NAME_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]*$')
 FX_PARAM_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+
+SLOT_BASE_KEYS = (
+    ("left", "char_left"),
+    ("center", "char_center"),
+    ("right", "char_right"),
+)
+
+DERIVED_PART_SUFFIXES = (
+    ("blink", "_blink"),
+    ("mouth", "_mouth_open"),
+)
 
 
 def normalize_fx_directive(value: str) -> str:
@@ -57,10 +69,39 @@ def normalize_fx_directive(value: str) -> str:
 
 
 class GalityCompiler:
-    def __init__(self):
+    def __init__(self, project_root: str = "."):
+        self.project_root = project_root
         self.nodes = []
         self.start_node = "node_01"
         self.char_persistence = "persist"
+
+    def _asset_file_exists(self, asset_path: str, dir_cache: dict) -> bool:
+        candidate = Path(self.project_root) / asset_path
+        parent = candidate.parent
+        key = str(parent)
+        names = dir_cache.get(key)
+        if names is None:
+            try:
+                names = set(os.listdir(parent))
+            except OSError:
+                names = set()
+            dir_cache[key] = names
+        return candidate.name in names and candidate.is_file()
+
+    def _derive_slot_parts(self, node: dict, slot: str, base_key: str,
+                           dir_cache: dict) -> None:
+        base = node.get(base_key)
+        if not isinstance(base, str) or not base.strip():
+            return
+        base_path = PurePosixPath(base.replace("\\", "/"))
+        for part_kind, suffix in DERIVED_PART_SUFFIXES:
+            key = f"{part_kind}_{slot}"
+            if key in node:
+                continue
+            candidate_name = f"{base_path.stem}{suffix}{base_path.suffix}"
+            candidate = str(base_path.with_name(candidate_name))
+            if self._asset_file_exists(candidate, dir_cache):
+                node[key] = candidate
 
     def compile(self, source_code: str) -> dict:
         self.nodes = []
@@ -260,6 +301,11 @@ class GalityCompiler:
                 current_node["text"] = line
 
         finalize_current_node()
+
+        dir_cache = {}
+        for node in self.nodes:
+            for slot, base_key in SLOT_BASE_KEYS:
+                self._derive_slot_parts(node, slot, base_key, dir_cache)
 
         return {
             "start": self.start_node,

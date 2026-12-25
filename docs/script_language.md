@@ -733,6 +733,25 @@ overlay: assets/characters/senior_blush.png
 - `blink`, `mouth` and `overlay` are shorthand for the `center` slot.
 - Use `blink_left` / `blink_center` / `blink_right` (and the matching
   `mouth_*` / `overlay_*` names) for explicit slots.
+- **Auto-attached parts**: when a node sets a base (`char`, `char_left`,
+  `char_center`, or `char_right`), the compiler looks for
+  `<base>_blink.<ext>` and `<base>_mouth_open.<ext>` in the same directory with
+  the same extension (case-sensitive filename). Each file is checked
+  independently: if it exists it is emitted as that slot's `blink_*` /
+  `mouth_*` part exactly as if written explicitly; if it does not exist the
+  slot gets no derived part, with no error or warning. Explicit
+  `blink*`/`mouth*` directives — including an explicit empty value — win and
+  skip derivation for that part. Derivation only happens on nodes that set a
+  base for the slot (otherwise parts persist as usual), and `overlay_*` is
+  never derived.
+
+```gality
+[node_auto]
+char_left: assets/characters/yuqing_normal.png
+旁白: yuqing_normal_blink.png 與 yuqing_normal_mouth_open.png 存在時會自動接上。
+-> next
+```
+
 - Part PNGs must be transparent and the same dimensions as the base sprite.
 - The compiler rejects missing part files. The runtime fallback to the base
   sprite only applies if a part fails to load after compilation.
@@ -1100,6 +1119,7 @@ JSON and project assets.
 | Check | Result |
 |---|---|
 | Missing layered part file (`blink_*` / `mouth_*` / `overlay_*`) | ❌ **Error** (exit code 1) |
+| Auto-attached part file (`<base>_blink` / `<base>_mouth_open`) absent | Ignored (no derived part) |
 | Malformed `fx:` name or parameters | ❌ **Error** (exit code 1) |
 | Unknown `@char_persistence` mode | ⚠️ Warning (uses `persist`) |
 | Missing `@start` | No error; defaults to `node_01` |
