@@ -967,6 +967,32 @@ overlay: assets/characters/senior_blush.png
 -> node_02
 ```
 
+### Automatic Part Detection
+
+Setting a base character on a node also auto-attaches matching face parts by
+naming convention. For a base `dir/name.ext`, the compiler checks
+`dir/name_blink.ext` and `dir/name_mouth_open.ext` (same directory, same
+extension, case-sensitive filename):
+
+```gality
+[node_01]
+char_left: assets/characters/yuqing_normal.png
+旁白: Blink and mouth parts attach automatically if the files exist.
+-> node_02
+```
+
+- Each file is checked independently. If it exists on disk, it is compiled
+  into that slot's `blink_*` / `mouth_*` field exactly as if it had been written
+  explicitly. If it does not exist, nothing is emitted — no error and no
+  warning.
+- Explicit `blink*` / `mouth*` directives (including shorthand `blink` /
+  `mouth` for the center slot) override the derived part. An explicit empty
+  value (`blink_left:`) still means "no part" and also suppresses derivation.
+- Derivation only runs on nodes that set a base (`char`, `char_left`,
+  `char_center`, `char_right`). Nodes without a base keep the existing
+  persistence behavior.
+- `overlay_*` parts have no naming convention and are never derived.
+
 ### Sprite Requirements
 
 - Each part is a **transparent PNG with the same dimensions as the base sprite**.
