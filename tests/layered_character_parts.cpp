@@ -351,6 +351,69 @@ static void testCompilerAndLoader(const std::filesystem::path& tmpDir) {
     badLogText << badLog.rdbuf();
     check(badLogText.str().find("missing character part") != std::string::npos,
           "Compiler reports missing layered part file");
+
+    const auto derivedBase = tmpDir / "auto_base.png";
+    const auto derivedBlink = tmpDir / "auto_base_blink.png";
+    const auto derivedMouth = tmpDir / "auto_base_mouth_open.png";
+    const auto otherBase = tmpDir / "auto_other.png";
+    (void)writePng(derivedBase, 16, 24, sf::Color(255, 0, 0, 255));
+    (void)writePng(derivedBlink, 16, 24, sf::Color(0, 0, 0, 0));
+    (void)writePng(derivedMouth, 16, 24, sf::Color(0, 0, 0, 0));
+    (void)writePng(otherBase, 16, 24, sf::Color(0, 0, 255, 255));
+
+    const auto derivedScript = tmpDir / "derived_parts.gality";
+    const auto derivedOutput = tmpDir / "derived_parts.json";
+    {
+        std::ofstream out(derivedScript);
+        out << "@start node_auto_1\n\n";
+        out << "[node_auto_1]\n";
+        out << "char_left: " << derivedBase.string() << "\n";
+        out << "Speaker: derived\n";
+        out << "-> node_auto_2\n\n";
+        out << "[node_auto_2]\n";
+        out << "char_left: " << otherBase.string() << "\n";
+        out << "Speaker: changed\n";
+        out << "-> node_auto_1\n";
+    }
+    const int derivedRc = std::system(
+        ("python3 devtools/scripts/gality_compiler.py \"" + derivedScript.string() +
+         "\" \"" + derivedOutput.string() + "\" > \"" +
+         (tmpDir / "derived_compiler.log").string() + "\" 2>&1").c_str());
+    check(derivedRc == 0, "Compiler accepts base-only slot with derived parts");
+    json derivedCompiled;
+    {
+        std::ifstream in(derivedOutput);
+        if (in) in >> derivedCompiled;
+    }
+    if (derivedCompiled.contains("nodes") && derivedCompiled["nodes"].size() == 2) {
+        const auto& autoNode = derivedCompiled["nodes"][0];
+        check(autoNode.value("blink_left", "") == derivedBlink.string(),
+              "Compiler derives blink_left from base name");
+        check(autoNode.value("mouth_left", "") == derivedMouth.string(),
+              "Compiler derives mouth_left from base name");
+    }
+    auto derivedRoot = ScriptLoader::parseScriptJson(derivedCompiled);
+    check(derivedRoot != nullptr &&
+          derivedRoot->slotParts.count(CharSlot::Left) &&
+          derivedRoot->slotParts[CharSlot::Left].blink == derivedBlink.string() &&
+          derivedRoot->slotParts[CharSlot::Left].mouth == derivedMouth.string(),
+          "ScriptLoader maps derived left parts");
+    if (derivedRoot) {
+        CharacterStageState derivedStage;
+        derivedStage.applyNode(*derivedRoot);
+        const auto& derivedParts = derivedStage.parts();
+        check(derivedParts.count(CharSlot::Left) &&
+              derivedParts.at(CharSlot::Left).blink == derivedBlink.string() &&
+              derivedParts.at(CharSlot::Left).mouth == derivedMouth.string(),
+              "Derived parts appear on the stage");
+        check(derivedRoot->defaultNext != nullptr,
+              "Derived script links next node");
+        if (derivedRoot->defaultNext) {
+            derivedStage.applyNode(*derivedRoot->defaultNext);
+            check(!derivedStage.parts().count(CharSlot::Left),
+                  "Changing the base clears derived parts");
+        }
+    }
 }
 
 static void testPersistenceAndClearing() {
