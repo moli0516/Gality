@@ -18,6 +18,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   derivation, `overlay_*` is never derived, and existing scripts compile to
   identical JSON.
 
+### Added — Mouth-only `speaking_char` directive
+
+- **`speaking_char: left | center | right | none`** — declares which on-stage
+  slot is speaking on this node and controls **only** mouth animation
+  (typewriter- and voice-driven). It never changes `active_char`, the active
+  slot, dim/tint colors, voice panning or blinking. Values are
+  case-insensitive and whitespace-trimmed; empty or unknown values mean `none`.
+  The directive is node-scoped (it does not persist), and a node without it
+  keeps the previous behavior — the mouth follows the active slot — so existing
+  scripts behave identically and compile to identical JSON. Narration (`旁白`)
+  and protagonist (`我`) lines can now keep the persisted `active_char`
+  highlight without opening that character's mouth. Choice, condition and
+  action nodes ignore the directive exactly like `active_char`; naming a slot
+  with no mouth part keeps every mouth closed. No new save state is added: the
+  value is read from the node currently being displayed, so it stays correct
+  after load, rollback and F1/F2 debug jumps. `validate_script.py` warns (never
+  fails) on values outside `left`/`center`/`right`/`none`.
+- **Tests** — `devtools/tests/test_speaking_char.py` covers compiler emission,
+  case/whitespace normalization, `none` fallbacks, absent directives and the
+  validator warning; `tests/layered_character_parts.cpp` covers
+  `speaking_char: none` with a running typewriter, `speaking_char: left` while
+  the active slot is `right`, the `active_char` fallback, non-persistence,
+  identical active slot/dimming/tint, and load, rollback and F1/F2 debug jump.
+
 ### Fixed — renderer texture lifetime
 
 - **Background/CG/character texture ownership** — `LayerRenderer` now keeps its

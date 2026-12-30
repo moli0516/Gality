@@ -620,6 +620,7 @@ Attributes configure the node's presentation.
 | `mouth_left` / `mouth_center` / `mouth_right` | string | `mouth_right: assets/characters/junior_mouth.png` |
 | `overlay_left` / `overlay_center` / `overlay_right` | string | `overlay: assets/characters/senior_blush.png` |
 | `active_char` | string | `active_char: left` |
+| `speaking_char` | string | `speaking_char: none` |
 | `weather` | string | `weather: rain` |
 | `shake` | float | `shake: 0.5` |
 | `fx` | string | `fx: vignette \| strength=0.5` |
@@ -785,6 +786,37 @@ active_char: left
 - Active character is shown at full brightness
 - Others are dimmed
 - `none` (or any value other than `left`/`center`/`right`) means nobody is speaking: all visible characters are dimmed equally, typically for an off-screen speaker.
+
+### `speaking_char`
+
+Controls **only** which on-stage slot's mouth animates on this node:
+
+```gality
+[node]
+char_left: assets/characters/senior_normal.png
+char_right: assets/characters/junior_normal.png
+active_char: right
+speaking_char: none
+旁白: 兩人靜靜聽著廣播。
+-> next
+```
+
+**Values**: `left`, `center`, `right`, `none`
+(case-insensitive, whitespace-trimmed; empty or unknown values mean `none`).
+
+**When it is absent**: the mouth falls back to `active_char`, so every script that
+does not use `speaking_char` behaves exactly as before.
+
+**Node-scoped**: it applies only to the node that declares it and never carries
+over to the next node — omit it on the following node to return to the
+`active_char` fallback.
+
+**Mouth only**: it never changes `active_char`, which slot is drawn bright or
+dimmed, voice panning, or blinking. Use it when the speaker is off-screen
+(narration, the protagonist, a phone call) while the staged character keeps its
+`active_char` dimming. Naming a slot that has no mouth part simply keeps every
+mouth closed. Choice, condition and action nodes ignore it, exactly like
+`active_char`.
 
 ### `weather`
 
@@ -1139,6 +1171,7 @@ JSON and project assets.
 | Unexpected unreachable nodes | ❌ Fails validation (prints `[WARN]`; expected nodes can be listed in `devtools/config/validate_ignore.json` or `--ignore-unreachable`) |
 | Missing resource references | ❌ Fails validation (prints `[WARN]`; ignore list can suppress intentionally untracked media) |
 | Unknown FX names (scanned from `src/fx/*.hpp` `REGISTER_FX`) | ⚠️ Warning |
+| `speaking_char` values outside `left`/`center`/`right`/`none` | ⚠️ Warning (runtime treats them as `none`) |
 | Endings by naming convention | Information only |
 
 ### Error Messages

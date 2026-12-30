@@ -443,6 +443,48 @@ If `active_char` is `none`, empty, or any value other than `left`, `center`,
 
 **Use case**: An off-screen speaker.
 
+### Mouth-Only Override: The `speaking_char` Directive
+
+`active_char` is persistent, so narration (`旁白`) and protagonist (`我`) lines
+that follow a character node keep that character lit — and its mouth moving.
+`speaking_char` controls **only** the mouth animation, without touching
+`active_char`, dimming, voice panning or blinking:
+
+```gality
+[sh_n09_01]
+char_left: assets/characters/senior_normal.png
+char_right: assets/characters/junior_normal.png
+active_char: right
+speaking_char: none
+旁白: 走廊盡頭傳來腳步聲。
+-> sh_n09_02
+
+[sh_n09_02]
+active_char: right
+我: （她好像沒注意到我。）
+-> sh_n09_03
+
+[sh_n09_03]
+speaking_char: left
+學姐: 你怎麼站在那裡？
+-> sh_n09_04
+```
+
+- `sh_n09_01`: the right slot stays bright (`active_char: right`) but nobody's
+  mouth moves, even though the typewriter is running.
+- `sh_n09_02`: `speaking_char` is **not** persistent. Omitting it returns the
+  mouth to the `active_char` fallback.
+- `sh_n09_03`: the left slot's mouth animates while the right slot stays the
+  bright, active one.
+
+**Values**: `left`, `center`, `right`, `none` (case-insensitive,
+whitespace-trimmed; empty or unknown values mean `none`).
+
+**Not the same as `active_char: none`** — `active_char: none` also dims every
+visible character and stops voice panning. Use `speaking_char: none` when the
+staged character should stay highlighted while the text belongs to someone
+off-screen.
+
 ### Persistence
 
 `active_char` persists between nodes in persist mode. If you don't specify it,
@@ -1252,6 +1294,9 @@ char_right: assets/characters/junior_normal.png
 
 // Active speaker (dims others)
 active_char: left | center | right | none
+
+// Mouth animation only (node-scoped; falls back to active_char)
+speaking_char: left | center | right | none
 
 // Voice (panned by active_char)
 cv: assets/audio/cv_01.ogg
