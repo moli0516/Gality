@@ -37,6 +37,22 @@ inline CharPersistenceMode parseCharPersistenceMode(const std::string& value,
     return fallback;
 }
 
+// Parse a slot directive value (`left` / `center` / `right`).
+// Case-insensitive and whitespace-trimmed; empty or unknown values yield
+// std::nullopt, which callers treat as `none`.
+inline std::optional<CharSlot> parseSlotDirective(const std::string& value) {
+    const size_t start = value.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return std::nullopt;
+    const size_t end = value.find_last_not_of(" \t\r\n");
+    std::string trimmed = value.substr(start, end - start + 1);
+    std::transform(trimmed.begin(), trimmed.end(), trimmed.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (trimmed == "left") return CharSlot::Left;
+    if (trimmed == "center") return CharSlot::Center;
+    if (trimmed == "right") return CharSlot::Right;
+    return std::nullopt;
+}
+
 enum class NodeType {
     Dialogue,
     Choice,
@@ -144,6 +160,13 @@ public:
     std::map<CharSlot, CharacterPartDirectives> slotPartDirectives;
     std::optional<CharSlot> activeSlot = CharSlot::Center;
     bool activeSlotSpecified = false;
+
+    // Per-node `speaking_char` directive: mouth animation only, node-scoped.
+    // `speakingCharSpecified` distinguishes "not declared" (the mouth follows
+    // the active slot) from an explicit `none` (`speakingChar == std::nullopt`,
+    // mouth stays closed). Never persisted or copied between nodes.
+    std::optional<CharSlot> speakingChar;
+    bool speakingCharSpecified = false;
 
     std::vector<ChoiceOption> choices;
 

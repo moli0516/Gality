@@ -9,6 +9,19 @@ struct MouthSettings {
     float interval = 0.15f;
 };
 
+// Resolve which slot's mouth animates for `node`.
+//
+// `speaking_char` is node-scoped and mouth-only: when the node declares it,
+// that value wins (`std::nullopt` = keep every mouth closed); otherwise the
+// active slot drives the mouth exactly as before. The directive is only read
+// for dialogue nodes, matching how `active_char` reaches the stage.
+inline std::optional<CharSlot> resolveMouthSlot(const StoryNode& node,
+                                                std::optional<CharSlot> activeSlot) {
+    if (node.type != NodeType::Dialogue) return activeSlot;
+    if (!node.speakingCharSpecified) return activeSlot;
+    return node.speakingChar;
+}
+
 class MouthController {
 private:
     MouthSettings settings_;

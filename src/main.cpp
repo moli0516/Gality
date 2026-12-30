@@ -279,7 +279,13 @@ struct GalityApp {
     void updateLayeredPartControllers(float deltaTime) {
         const bool speaking = (dialogueBox.isTyping() && !dialogueBox.isSkipHeld()) ||
                               audioManager.isVoicePlaying();
-        mouthController.update(deltaTime, speaking, currentActiveSlot, currentSlotParts);
+        // `speaking_char` is read from the node currently being displayed, so it
+        // needs no saved state and stays correct after load, rollback and debug jumps.
+        std::optional<CharSlot> mouthSlot = currentActiveSlot;
+        if (auto node = executor.getCurrentNode()) {
+            mouthSlot = resolveMouthSlot(*node, currentActiveSlot);
+        }
+        mouthController.update(deltaTime, speaking, mouthSlot, currentSlotParts);
         blinkController.update(deltaTime, currentSlotParts, transitionSystem.isActive());
         syncLayeredPartVisuals();
     }

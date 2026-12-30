@@ -253,6 +253,31 @@ def find_unknown_fx_directives(data, known_names):
 
 
 # ============================================================================
+# speaking_char checks
+# ============================================================================
+
+SPEAKING_CHAR_VALUES = ("left", "center", "right", "none")
+
+
+def find_unknown_speaking_char_directives(data):
+    """Return (node_id, value) for `speaking_char` values outside the known set.
+
+    Warn-only: the compiler already normalizes empty/unknown values to `none`,
+    so this only surfaces hand-written JSON or compiler drift.
+    """
+    unknown = []
+    for node in data.get("nodes", []):
+        if "speaking_char" not in node:
+            continue
+        raw = node.get("speaking_char")
+        value = raw.strip().lower() if isinstance(raw, str) else ""
+        if value in SPEAKING_CHAR_VALUES:
+            continue
+        unknown.append((node.get("id", "?"), raw if isinstance(raw, str) else repr(raw)))
+    return unknown
+
+
+# ============================================================================
 # Main
 # ============================================================================
 
@@ -507,6 +532,22 @@ Configuration file (optional):
             print(f"  ... and {len(unknown_fx) - 20} more")
     elif not args.quiet and known_fx:
         print("[OK] All FX directives reference registered modules")
+
+    if not args.quiet:
+        print()
+
+    # ========================================================================
+    # 7. speaking_char values (warn only; unknown values behave like `none`)
+    # ========================================================================
+    unknown_speaking = find_unknown_speaking_char_directives(data)
+    if unknown_speaking:
+        print(f"[WARN] {len(unknown_speaking)} unknown speaking_char value(s):")
+        for node_id, value in unknown_speaking[:20]:
+            print(f"  - {node_id}: speaking_char = {value}")
+        if len(unknown_speaking) > 20:
+            print(f"  ... and {len(unknown_speaking) - 20} more")
+    elif not args.quiet:
+        print("[OK] All speaking_char directives use left/center/right/none")
 
     if not args.quiet:
         print()

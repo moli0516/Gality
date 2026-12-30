@@ -18,6 +18,19 @@ DERIVED_PART_SUFFIXES = (
     ("mouth", "_mouth_open"),
 )
 
+SPEAKING_CHAR_VALUES = ("left", "center", "right")
+
+
+def normalize_speaking_char(value: str) -> str:
+    """Canonicalize a `speaking_char:` attribute value.
+
+    Accepted values: left | center | right | none (case-insensitive,
+    whitespace-trimmed). Empty or unknown values mean `none`, matching how
+    `active_char` treats empty/unknown values.
+    """
+    lowered = value.strip().lower()
+    return lowered if lowered in SPEAKING_CHAR_VALUES else "none"
+
 
 def normalize_fx_directive(value: str) -> str:
     """Validate and normalize an `fx:` attribute value.
@@ -230,7 +243,7 @@ class GalityCompiler:
             # 7. 解析單行屬性 key: value
             # 嚴格匹配白名單屬性，避免把角色名冒號誤判為屬性
             attr_match = re.match(
-                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|blink|mouth|overlay|blink_left|blink_center|blink_right|mouth_left|mouth_center|mouth_right|overlay_left|overlay_center|overlay_right|cg|fx|notify|no_skip|wait)\s*[:=]\s*(.*)$',
+                r'^(bg|bgm|cv|trans|transition|duration|weather|shake|char|character|char_left|char_center|char_right|active_char|speaking_char|blink|mouth|overlay|blink_left|blink_center|blink_right|mouth_left|mouth_center|mouth_right|overlay_left|overlay_center|overlay_right|cg|fx|notify|no_skip|wait)\s*[:=]\s*(.*)$',
                 line
             )
             if attr_match:
@@ -271,6 +284,8 @@ class GalityCompiler:
                     current_node["mouth_center"] = val
                 elif key == "overlay":
                     current_node["overlay_center"] = val
+                elif key == "speaking_char":
+                    current_node["speaking_char"] = normalize_speaking_char(val)
                 elif key in ("char_left", "char_center", "char_right", "active_char",
                              "blink_left", "blink_center", "blink_right",
                              "mouth_left", "mouth_center", "mouth_right",
