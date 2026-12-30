@@ -26,8 +26,6 @@ weather: sakura
 bg: assets/bg/classroom.jpg
 fx: clear
 char: assets/characters/senior_normal.png
-blink_center: assets/characters/senior_normal_blink.png
-mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_01.ogg
 學姐: 你終於來了！我們提報的<color=#FF5555><shake>自製 2D 遊戲引擎計畫 (Gality)</shake></color>，今天必須敲定架構方向。
 -> node_04
