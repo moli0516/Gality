@@ -1102,19 +1102,24 @@ parts entirely, or `mouth.enabled` to `false` to disable mouth motion only.
 
 For a quick test fixture, run
 `python3 devtools/scripts/gen_placeholder_character_parts.py` (it also emits the
-four tiny character-part placeholders tracked in `assets/characters/`) and
-compile `assets/scripts/layered_parts_demo.gality`.
+four tiny character-part placeholders tracked in `assets/characters/`), then
+point `./build_dev.sh path/to/script.gality` at a small two-slot script.
 
 ### Main story usage
 
 `assets/scripts/main_story_multi.gality` keeps `@char_persistence legacy` and
 declares `blink_*`/`mouth_*` parts explicitly on each dialogue node where
-`senior_normal.png` or `junior_normal.png` appears (61 nodes: 50 senior, 24
+`senior_normal.png` or `junior_normal.png` appears (60 nodes: 49 senior, 24
 junior, 13 with both). Other characters and expressions, including
 `president_normal.png`, have no layered parts; glasses are unsupported by the
 placeholder generator. Because legacy clears the stage on every dialogue node,
 parts must be declared per node; switching the story to `persist` would instead
 retain earlier characters and parts on nodes that omit `char_*`.
+
+The 30 nodes where `我` or `旁白` speaks while a character is still staged
+declare `speaking_char: none`, so the staged character keeps its current
+highlight unchanged but its mouth stays closed while someone off-screen talks.
+Every other node omits the directive and keeps the `active_char` mouth fallback.
 
 The four referenced part files (`senior_normal_blink.png`,
 `senior_normal_mouth_open.png`, `junior_normal_blink.png`,

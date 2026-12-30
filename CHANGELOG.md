@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `speaking_char: none` with a running typewriter, `speaking_char: left` while
   the active slot is `right`, the `active_char` fallback, non-persistence,
   identical active slot/dimming/tint, and load, rollback and F1/F2 debug jump.
+- **Story usage** — the 30 nodes in `assets/scripts/main_story_multi.gality`
+  where `我` or `旁白` speaks while a character is staged now declare
+  `speaking_char: none`, so the staged character's mouth stays closed while
+  someone off-screen talks.
 
 ### Fixed — renderer texture lifetime
 
