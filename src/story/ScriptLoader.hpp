@@ -163,6 +163,15 @@ public:
                 else node->activeSlot = std::nullopt;
             }
 
+            // `speaking_char` only drives mouth animation on this node.
+            // Absent = fall back to the active slot; present + none/empty/unknown
+            // = explicit "nobody is speaking" (mouth stays closed).
+            if (item.contains("speaking_char") && item["speaking_char"].is_string()) {
+                node->speakingCharSpecified = true;
+                node->speakingChar = parseSlotDirective(
+                    item["speaking_char"].get<std::string>());
+            }
+
             node->bgImagePath = node->bg;
             node->cgImagePath = node->cg;
             node->bgmPath = node->bgm;

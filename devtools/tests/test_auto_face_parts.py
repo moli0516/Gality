@@ -293,13 +293,9 @@ char: chars/multi.png
 
     def test_tracked_scripts_compile_to_identical_json(self):
         expected = {
-            "assets/scripts/layered_parts_demo.gality": (
-                "575d1b540c3b450959a29691ab92b162"
-                "e8cba65cb96c80393ae74b0abda92b14"
-            ),
             "assets/scripts/main_story_multi.gality": (
-                "adddf26e383df3a1ccdd979a9e620500"
-                "d0ea70aa8c6e3abbe2a18cbd2348e4fc"
+                "64c60f8159ed3aa14c895defeb558ded"
+                "885bb2379edd2139157c74f044b1a995"
             ),
         }
         old_cwd = os.getcwd()

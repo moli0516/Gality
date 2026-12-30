@@ -816,6 +816,98 @@ static void testActiveCharSemantics() {
           "Persist absent active_char keeps previous slot");
 }
 
+static void testSpeakingCharDirective(const std::filesystem::path& tmpDir) {
+    const auto scriptPath = tmpDir / "speaking_char.gality";
+    const auto outputPath = tmpDir / "speaking_char.json";
+    {
+        std::ofstream out(scriptPath);
+        out << "@start n_left\n\n";
+        out << "[n_left]\n";
+        out << "active_char: right\n";
+        out << "speaking_char: LEFT\n";
+        out << "Narrator: left speaks\n";
+        out << "-> n_none\n\n";
+        out << "[n_none]\n";
+        out << "active_char: right\n";
+        out << "speaking_char:\n";
+        out << "Narrator: nobody speaks\n";
+        out << "-> n_unknown\n\n";
+        out << "[n_unknown]\n";
+        out << "speaking_char: middle\n";
+        out << "Narrator: unknown value\n";
+        out << "-> n_plain\n\n";
+        out << "[n_plain]\n";
+        out << "Narrator: plain narration\n";
+        out << "-> n_left\n";
+    }
+    const std::string cmd =
+        "python3 devtools/scripts/gality_compiler.py \"" + scriptPath.string() +
+        "\" \"" + outputPath.string() + "\" > \"" +
+        (tmpDir / "speaking_char_compiler.log").string() + "\" 2>&1";
+    const int rc = std::system(cmd.c_str());
+    check(rc == 0, "Compiler accepts speaking_char directives");
+
+    json compiled;
+    {
+        std::ifstream in(outputPath);
+        if (in) in >> compiled;
+    }
+    check(compiled.contains("nodes") && compiled["nodes"].size() == 4,
+          "Compiler emits every speaking_char node");
+    if (compiled.contains("nodes") && compiled["nodes"].size() == 4) {
+        const auto& nodes = compiled["nodes"];
+        check(nodes[0].value("speaking_char", "") == "left" &&
+              nodes[0].value("active_char", "") == "right",
+              "Compiler normalized speaking_char to left without touching active_char");
+        check(nodes[1].value("speaking_char", "") == "none",
+              "Compiler maps empty speaking_char to none");
+        check(nodes[2].value("speaking_char", "") == "none",
+              "Compiler maps unknown speaking_char to none");
+        check(!nodes[3].contains("speaking_char"),
+              "Compiler emits no speaking_char for nodes without the directive");
+    }
+
+    auto root = ScriptLoader::parseScriptJson(compiled);
+    check(root && root->speakingCharSpecified &&
+          root->speakingChar.has_value() && *root->speakingChar == CharSlot::Left,
+          "ScriptLoader loads speaking_char left");
+    check(root && root->activeSlotSpecified && root->activeSlot.has_value() &&
+          *root->activeSlot == CharSlot::Right,
+          "speaking_char leaves active_char untouched");
+    if (root && root->defaultNext && root->defaultNext->defaultNext &&
+        root->defaultNext->defaultNext->defaultNext) {
+        const auto noneNode = root->defaultNext;
+        const auto unknownNode = noneNode->defaultNext;
+        const auto plainNode = unknownNode->defaultNext;
+        check(noneNode->speakingCharSpecified && !noneNode->speakingChar.has_value(),
+              "ScriptLoader maps speaking_char none to specified-without-slot");
+        check(unknownNode->speakingCharSpecified && !unknownNode->speakingChar.has_value(),
+              "ScriptLoader maps unknown speaking_char to specified-without-slot");
+        check(!plainNode->speakingCharSpecified && !plainNode->speakingChar.has_value(),
+              "ScriptLoader leaves absent speaking_char unspecified");
+    }
+
+    json doc = {
+        {"start", "trimmed"},
+        {"nodes", json::array({
+            {{"id", "trimmed"}, {"speaking_char", "  CeNtEr  "}, {"text", "a"}, {"next", "choice_node"}},
+            {{"id", "choice_node"}, {"type", "choice"}, {"speaking_char", "right"},
+             {"choices", json::array({{{"text", "go"}, {"target", "trimmed"}}})}},
+        })}
+    };
+    auto docRoot = ScriptLoader::parseScriptJson(doc);
+    check(docRoot && docRoot->speakingCharSpecified && docRoot->speakingChar.has_value() &&
+          *docRoot->speakingChar == CharSlot::Center,
+          "ScriptLoader trims and lowercases speaking_char");
+    check(docRoot && !docRoot->activeSlotSpecified,
+          "speaking_char does not mark active_char as specified");
+    auto choiceNode = docRoot ? docRoot->defaultNext : nullptr;
+    check(choiceNode && choiceNode->type == NodeType::Choice &&
+          choiceNode->speakingCharSpecified && choiceNode->speakingChar.has_value() &&
+          *choiceNode->speakingChar == CharSlot::Right,
+          "ScriptLoader keeps speaking_char on choice nodes");
+}
+
 #ifdef GALITY_DEV_BUILD
 static void testDebugJumpReset() {
     CharacterStageState stage;
@@ -852,6 +944,55 @@ static void testDebugJumpReset() {
     check(executor.getCurrentNode() && executor.getCurrentNode()->id == "target",
           "Debug jump applies target node");
     check(bb.getInt("favor") == 7, "Debug jump keeps Blackboard variables");
+}
+
+static void testSpeakingCharDebugJump() {
+    CharacterStageState stage;
+    StoryNode populated;
+    populated.type = NodeType::Dialogue;
+    populated.activeSlotSpecified = true;
+    populated.activeSlot = CharSlot::Right;
+    stage.applyNode(populated);
+
+    Blackboard bb;
+    StoryExecutor executor(bb);
+    auto root = std::make_shared<StoryNode>("root", NodeType::Dialogue);
+    auto mutedTarget = std::make_shared<StoryNode>("muted_target", NodeType::Dialogue);
+    mutedTarget->speakingCharSpecified = true;
+    mutedTarget->speakingChar = std::nullopt;
+    auto plainTarget = std::make_shared<StoryNode>("plain_target", NodeType::Dialogue);
+    plainTarget->activeSlotSpecified = true;
+    plainTarget->activeSlot = CharSlot::Left;
+    root->defaultNext = mutedTarget;
+    mutedTarget->defaultNext = plainTarget;
+    executor.start(root);
+
+    auto resetPresentation = [&]() {
+        stage.restore({}, {}, std::nullopt);
+        executor.updatePresentationState("", "", {}, {}, std::nullopt, "none", "", {});
+    };
+
+    gality::debug::jumpToNodeForDebug(stage, executor, mutedTarget, resetPresentation);
+    auto jumped = executor.getCurrentNode();
+    check(jumped && jumped->id == "muted_target",
+          "F1/F2 debug jump lands on the muted target node");
+    if (jumped) {
+        stage.applyNode(*jumped);
+        const auto slot = resolveMouthSlot(*jumped, stage.activeSlot());
+        check(!slot.has_value(),
+              "F1/F2 debug jump applies the target node's speaking_char none");
+    }
+
+    gality::debug::jumpToNodeForDebug(stage, executor, plainTarget, resetPresentation);
+    auto plainJumped = executor.getCurrentNode();
+    check(plainJumped && plainJumped->id == "plain_target",
+          "F1/F2 debug jump lands on the plain target node");
+    if (plainJumped) {
+        stage.applyNode(*plainJumped);
+        const auto slot = resolveMouthSlot(*plainJumped, stage.activeSlot());
+        check(slot.has_value() && *slot == CharSlot::Left,
+              "F1/F2 debug jump falls back to active_char when speaking_char is absent");
+    }
 }
 #endif
 
@@ -1267,6 +1408,294 @@ static void testMouthController() {
     disabledMouth.update(0.0f, true, CharSlot::Center, parts);
     check(!disabledMouth.isOpen(CharSlot::Center),
           "Disabled mouth controller stays closed");
+}
+
+static StoryNode talkingNode(CharSlot active, bool speakingSpecified,
+                             std::optional<CharSlot> speakingChar) {
+    StoryNode node;
+    node.type = NodeType::Dialogue;
+    node.activeSlotSpecified = true;
+    node.activeSlot = active;
+    node.speakingCharSpecified = speakingSpecified;
+    node.speakingChar = speakingChar;
+    return node;
+}
+
+static void testSpeakingCharMouthControl() {
+    MouthSettings settings;
+    settings.enabled = true;
+    settings.interval = 0.1f;
+
+    std::map<CharSlot, CharacterParts> parts;
+    parts[CharSlot::Left].mouth = "left_mouth.png";
+    parts[CharSlot::Right].mouth = "right_mouth.png";
+
+    MouthController mouth;
+    mouth.configure(settings);
+
+    // speaking_char: none + active slot + typewriter running -> stays closed
+    const auto noneNode = talkingNode(CharSlot::Right, true, std::nullopt);
+    const auto noneSlot = resolveMouthSlot(noneNode, CharSlot::Right);
+    check(!noneSlot.has_value(),
+          "speaking_char none resolves to no mouth slot");
+    for (int i = 0; i < 4; ++i) {
+        mouth.update(0.1f, true, noneSlot, parts);
+    }
+    check(!mouth.isOpen() && !mouth.isOpen(CharSlot::Left) && !mouth.isOpen(CharSlot::Right),
+          "speaking_char none keeps every mouth closed while text and voice run");
+
+    // speaking_char: left while the active slot is right
+    const auto leftNode = talkingNode(CharSlot::Right, true, CharSlot::Left);
+    const auto leftSlot = resolveMouthSlot(leftNode, CharSlot::Right);
+    check(leftSlot.has_value() && *leftSlot == CharSlot::Left,
+          "speaking_char left overrides the active slot for the mouth");
+    mouth.update(0.0f, true, leftSlot, parts);
+    check(mouth.isOpen(CharSlot::Left) && !mouth.isOpen(CharSlot::Right),
+          "speaking_char left opens only the left mouth");
+    mouth.update(0.05f, true, leftSlot, parts);
+    check(mouth.isOpen(CharSlot::Left) && !mouth.isOpen(CharSlot::Right),
+          "speaking_char left keeps the active slot's mouth closed");
+    bool rightEverOpened = false;
+    bool leftSawOpen = mouth.isOpen(CharSlot::Left);
+    bool leftSawClosed = !mouth.isOpen(CharSlot::Left);
+    for (int i = 0; i < 6; ++i) {
+        mouth.update(0.05f, true, leftSlot, parts);
+        if (mouth.isOpen(CharSlot::Right)) rightEverOpened = true;
+        if (mouth.isOpen(CharSlot::Left)) leftSawOpen = true;
+        else leftSawClosed = true;
+    }
+    check(!rightEverOpened && leftSawOpen && leftSawClosed,
+          "speaking_char left keeps animating while the right mouth stays closed");
+
+    // No directive -> mouth follows the active slot exactly as before
+    StoryNode plainNode;
+    plainNode.type = NodeType::Dialogue;
+    const auto plainSlot = resolveMouthSlot(plainNode, CharSlot::Right);
+    check(plainSlot.has_value() && *plainSlot == CharSlot::Right,
+          "Absent speaking_char falls back to the active slot");
+    mouth.update(0.0f, true, plainSlot, parts);
+    check(mouth.isOpen(CharSlot::Right) && !mouth.isOpen(CharSlot::Left),
+          "Absent speaking_char animates the active slot only");
+    check(!resolveMouthSlot(plainNode, std::nullopt).has_value(),
+          "Absent speaking_char with no active slot keeps the mouth closed");
+
+    // speaking_char naming a slot without a mouth part -> stays closed
+    const auto noPartNode = talkingNode(CharSlot::Right, true, CharSlot::Center);
+    const auto noPartSlot = resolveMouthSlot(noPartNode, CharSlot::Right);
+    mouth.update(0.0f, true, noPartSlot, parts);
+    check(!mouth.isOpen(CharSlot::Center) && !mouth.isOpen(CharSlot::Right),
+          "speaking_char without a mouth part leaves every mouth closed");
+
+    // Node-scoped: node A sets none, node B omits it -> B follows the active slot
+    CharacterStageState stage;
+    const auto stageNodeA = talkingNode(CharSlot::Right, true, std::nullopt);
+    const auto stageNodeB = StoryNode();
+    stage.applyNode(stageNodeA);
+    const auto slotA = resolveMouthSlot(stageNodeA, stage.activeSlot());
+    check(!slotA.has_value(),
+          "Node A speaking_char none mutes the mouth on its own node");
+    stage.applyNode(stageNodeB);
+    const auto slotB = resolveMouthSlot(stageNodeB, stage.activeSlot());
+    check(stage.activeSlot().has_value() && *stage.activeSlot() == CharSlot::Right &&
+          slotB.has_value() && *slotB == CharSlot::Right,
+          "speaking_char does not persist into the following node");
+    mouth.update(0.0f, true, slotB, parts);
+    check(mouth.isOpen(CharSlot::Right),
+          "Following node without speaking_char animates the active slot again");
+
+    // Non-dialogue nodes never consume the directive (same as active_char)
+    StoryNode choiceNode;
+    choiceNode.type = NodeType::Choice;
+    choiceNode.speakingCharSpecified = true;
+    choiceNode.speakingChar = std::nullopt;
+    const auto choiceSlot = resolveMouthSlot(choiceNode, CharSlot::Left);
+    check(choiceSlot.has_value() && *choiceSlot == CharSlot::Left,
+          "Choice nodes ignore speaking_char like they ignore active_char");
+}
+
+static void testSpeakingCharPresentationUnchanged(const std::filesystem::path& tmpDir) {
+    const auto basePath = (tmpDir / "sc_render_base.png").string();
+    const auto mouthPath = (tmpDir / "sc_render_mouth.png").string();
+    const sf::Color baseColor(200, 40, 40, 255);
+    const sf::Color mouthColor(40, 40, 200, 255);
+    check(writePng(basePath, 16, 16, baseColor), "Wrote speaking_char base PNG");
+    check(writePng(mouthPath, 16, 16, mouthColor), "Wrote speaking_char mouth PNG");
+
+    auto makeNode = [&](bool withSpeakingChar) {
+        StoryNode node;
+        node.type = NodeType::Dialogue;
+        for (CharSlot slot : {CharSlot::Left, CharSlot::Center, CharSlot::Right}) {
+            setBase(node, slot, basePath);
+            setPart(node, slot, CharacterPartKind::Mouth, mouthPath);
+        }
+        node.activeSlotSpecified = true;
+        node.activeSlot = CharSlot::Right;
+        if (withSpeakingChar) {
+            node.speakingCharSpecified = true;
+            node.speakingChar = std::nullopt;
+        }
+        return node;
+    };
+
+    const StoryNode plainNode = makeNode(false);
+    const StoryNode mutedNode = makeNode(true);
+
+    CharacterStageState plainStage;
+    CharacterStageState mutedStage;
+    plainStage.applyNode(plainNode);
+    mutedStage.applyNode(mutedNode);
+    check(plainStage.activeSlot() == mutedStage.activeSlot() &&
+          mutedStage.activeSlot().has_value() &&
+          *mutedStage.activeSlot() == CharSlot::Right,
+          "speaking_char leaves the active slot unchanged");
+    check(plainStage.slots() == mutedStage.slots() &&
+          plainStage.parts() == mutedStage.parts(),
+          "speaking_char leaves bases and parts unchanged");
+
+    MouthSettings settings;
+    settings.enabled = true;
+    settings.interval = 0.1f;
+
+    auto renderWith = [&](const CharacterStageState& stage, const StoryNode& node,
+                          bool mouthEnabled) {
+        LRUCache<std::string, std::shared_ptr<sf::Texture>> cache(16);
+        LayerRenderer renderer(cache);
+        renderer.setScaleFactors(1.0f, 1.0f, 1.0f, 0.0f);
+        renderer.updateCharacters(stage.slots(), stage.activeSlot(), stage.parts());
+
+        MouthSettings nodeSettings = settings;
+        nodeSettings.enabled = mouthEnabled;
+        MouthController mouth;
+        mouth.configure(nodeSettings);
+        mouth.update(0.0f, true, resolveMouthSlot(node, stage.activeSlot()), stage.parts());
+        for (CharSlot slot : {CharSlot::Left, CharSlot::Center, CharSlot::Right}) {
+            renderer.setMouthOpen(slot, mouth.isOpen(slot));
+        }
+        return renderLayer(renderer, 600, 200);
+    };
+
+    const auto plainStatic = renderWith(plainStage, plainNode, false);
+    const auto mutedStatic = renderWith(mutedStage, mutedNode, false);
+    check(imageDiff(plainStatic, mutedStatic) == 0,
+          "speaking_char leaves active slot, dimming and tint pixel-identical");
+
+    const auto plainImg = renderWith(plainStage, plainNode, true);
+    const auto mutedImg = renderWith(mutedStage, mutedNode, true);
+
+    const auto plainLeft = plainImg.getPixel(sf::Vector2u(150, 100));
+    const auto plainRight = plainImg.getPixel(sf::Vector2u(450, 100));
+    const auto mutedLeft = mutedImg.getPixel(sf::Vector2u(150, 100));
+    const auto mutedRight = mutedImg.getPixel(sf::Vector2u(450, 100));
+    check(mutedLeft.r < mutedRight.r - 50,
+          "Inactive slot stays dimmed while the active slot stays bright");
+
+    // The only visual difference is the mouth overlay on the active slot.
+    check(plainRight.b > 150 && plainRight.r < 80,
+          "Node without speaking_char animates the active slot's mouth");
+    check(mutedRight.r > 150 && mutedRight.b < 80,
+          "speaking_char none keeps the active slot's mouth closed");
+
+    // Mouth-only: speaking_char left opens the dimmed left mouth, nothing else.
+    StoryNode leftNode = makeNode(true);
+    leftNode.speakingChar = CharSlot::Left;
+    const auto leftImg = renderWith(mutedStage, leftNode, true);
+    const auto leftSlotPixel = leftImg.getPixel(sf::Vector2u(150, 100));
+    check(plainLeft.r > plainLeft.b && plainLeft == mutedLeft,
+          "Dimmed left slot renders its base sprite while the right slot speaks");
+    check(leftSlotPixel.b > leftSlotPixel.r && leftSlotPixel.b > 80 &&
+          leftSlotPixel.b < 150,
+          "speaking_char left shows the mouth overlay on the still-dimmed left slot");
+    check(leftImg.getPixel(sf::Vector2u(450, 100)) == mutedRight,
+          "speaking_char left keeps the active right mouth closed");
+    check(leftImg.getPixel(sf::Vector2u(300, 100)) == mutedLeft,
+          "speaking_char left leaves the center slot untouched");
+}
+
+static void testSpeakingCharRestorePaths(const std::filesystem::path& tmpDir) {
+    auto nodeNone = std::make_shared<StoryNode>("sc_none", NodeType::Dialogue);
+    nodeNone->activeSlotSpecified = true;
+    nodeNone->activeSlot = CharSlot::Right;
+    nodeNone->speakingCharSpecified = true;
+    nodeNone->speakingChar = std::nullopt;
+    auto nodePlain = std::make_shared<StoryNode>("sc_plain", NodeType::Dialogue);
+    auto nodeLeft = std::make_shared<StoryNode>("sc_left", NodeType::Dialogue);
+    nodeLeft->speakingCharSpecified = true;
+    nodeLeft->speakingChar = CharSlot::Left;
+    nodeNone->defaultNext = nodePlain;
+    nodePlain->defaultNext = nodeLeft;
+    nodeLeft->defaultNext = nodeNone;
+
+    std::unordered_map<std::string, std::shared_ptr<StoryNode>> index;
+    for (const auto& node : {nodeNone, nodePlain, nodeLeft}) index[node->id] = node;
+
+    Blackboard bb;
+    StoryExecutor executor(bb);
+    CharacterStageState stage;
+    executor.start(nodeNone);
+
+    auto applyNodePresentation = [&]() {
+        auto node = executor.getCurrentNode();
+        if (!node || node->type != NodeType::Dialogue) return;
+        stage.applyNode(*node);
+    };
+    // Mirrors GalityApp::updateLayeredPartControllers().
+    auto mouthSlot = [&]() {
+        auto node = executor.getCurrentNode();
+        return node ? resolveMouthSlot(*node, stage.activeSlot()) : stage.activeSlot();
+    };
+
+    applyNodePresentation();
+    executor.updatePresentationState("", "", stage.slots(), stage.parts(),
+                                     stage.activeSlot(), "none", "", {});
+    check(!mouthSlot().has_value(),
+          "Current node speaking_char none resolves before saving");
+
+    // --- Load ---
+    SaveSnapshot snap;
+    snap.currentNodeId = nodeNone->id;
+    snap.slotTextures = stage.slots();
+    snap.slotParts = stage.parts();
+    snap.activeSlot = stage.activeSlot();
+    snap.charPersistence = CharPersistenceMode::Persist;
+    const auto savePath = (tmpDir / "speaking_char_save.json").string();
+    check(SaveManager::saveGame(savePath, snap),
+          "SaveManager writes speaking_char save");
+    {
+        std::ifstream in(savePath);
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        check(buffer.str().find("speaking") == std::string::npos,
+              "Save file stores no speaking_char state");
+    }
+    SaveSnapshot loaded;
+    check(SaveManager::loadGame(savePath, loaded),
+          "SaveManager reads speaking_char save");
+    executor.jumpToNode(index.at(loaded.currentNodeId));
+    stage.restore(loaded.slotTextures, loaded.slotParts, loaded.activeSlot);
+    check(!mouthSlot().has_value(),
+          "speaking_char none applies after loading a save");
+
+    // --- Advance then rollback ---
+    executor.advance();
+    applyNodePresentation();
+    check(stage.activeSlot().has_value() && *stage.activeSlot() == CharSlot::Right &&
+          mouthSlot().has_value() && *mouthSlot() == CharSlot::Right,
+          "Node after speaking_char none follows the active slot again");
+    SaveSnapshot rolled;
+    check(executor.rollback(rolled),
+          "Rollback returns the speaking_char snapshot");
+    executor.jumpToNode(index.at(rolled.currentNodeId));
+    stage.restore(rolled.slotTextures, rolled.slotParts, rolled.activeSlot);
+    check(!mouthSlot().has_value(),
+          "speaking_char none applies after rollback");
+
+    // --- Advance twice: speaking_char left while the active slot stays right ---
+    executor.advance();
+    executor.advance();
+    applyNodePresentation();
+    check(mouthSlot().has_value() && *mouthSlot() == CharSlot::Left &&
+          stage.activeSlot().has_value() && *stage.activeSlot() == CharSlot::Right,
+          "speaking_char left survives advancing while the active slot persists");
 }
 
 static void testRendererPartsAndFallback(const std::filesystem::path& tmpDir) {
@@ -1805,18 +2234,23 @@ int main() {
     testPersistenceAndClearing();
     testLegacyAndPersistModes();
     testActiveCharSemantics();
+    testSpeakingCharDirective(tmpDir);
     testRestartReset();
     testSaveLoadAndRollback(tmpDir);
     testSaveLoadAndRollbackModes(tmpDir);
     testMainStoryLegacyMatchesOldModel(tmpDir);
     testBlinkController();
     testMouthController();
+    testSpeakingCharMouthControl();
+    testSpeakingCharPresentationUnchanged(tmpDir);
+    testSpeakingCharRestorePaths(tmpDir);
     testRendererPartsAndFallback(tmpDir);
     testRendererTextureOwnership(tmpDir);
     testInheritedBackgroundAcrossNodes(tmpDir);
     testRendererLRUStress(tmpDir);
 #ifdef GALITY_DEV_BUILD
     testDebugJumpReset();
+    testSpeakingCharDebugJump();
     testDebugJumpRendererOwnership(tmpDir);
 #endif
 

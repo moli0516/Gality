@@ -26,8 +26,6 @@ weather: sakura
 bg: assets/bg/classroom.jpg
 fx: clear
 char: assets/characters/senior_normal.png
-blink_center: assets/characters/senior_normal_blink.png
-mouth_center: assets/characters/senior_normal_mouth_open.png
 cv: assets/audio/cv_01.ogg
 學姐: 你終於來了！我們提報的<color=#FF5555><shake>自製 2D 遊戲引擎計畫 (Gality)</shake></color>，今天必須敲定架構方向。
 -> node_04
@@ -37,6 +35,7 @@ bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 抱歉學姐，剛剛在精細校對 <color=#55FF55>SFML 3.x</color> 與 <color=#55FF55>C++17</color> 的字型 Advance 排版步進，稍微耽擱了幾分鐘。
 -> node_05
 
@@ -52,6 +51,7 @@ bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 學姐過獎了。對了，昨晚我已經把 <color=#55FF55>Command 模式</color>的介面草稿畫出來了。
 -> node_07
 
@@ -67,6 +67,7 @@ bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 用 <color=#55FF55>std::stack<Snapshot></color> 來管理，每個指令都對應一個可回溯的狀態。
 -> node_09
 
@@ -135,6 +136,7 @@ bg: assets/bg/hallway.jpg
 [node_14]
 bg: assets/bg/hallway.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 學姐，妳覺得今年會有多少人來資研社？
 -> node_15
 
@@ -168,6 +170,7 @@ cv: assets/audio/cv_08.ogg
 [node_19]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 沒錯，甚至還支援狀態快照堆疊，要實作 <color=#55FF55>Rollback 倒帶</color>也沒有問題。
 -> node_20
 
@@ -185,6 +188,7 @@ bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 這點請放心，我手寫了泛型 <color=#55FF55>LRU 快取機制</color>，久未使用的紋理會被自動踢出 RAM。
 -> node_22
 
@@ -200,6 +204,7 @@ bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 不過接下來的關鍵在於：劇本創作者應該用什麼方式編寫故事？
 -> choice_02
 
@@ -232,6 +237,7 @@ cv: assets/audio/cv_happy.ogg
 [node_25]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 那麼工具鏈就拍板定案了：用 Python 寫一套轉譯器，將純文字轉換為 JSON。
 -> node_26
 
@@ -282,6 +288,7 @@ cv: assets/audio/cv_15.ogg
 [node_32]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 學姐，要不要順路一起吃點東西？
 -> choice_03
 
@@ -326,6 +333,7 @@ duration: 1.0
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 對了學姐，關於視覺渲染的 PostFX 後處理，你希望支援哪些功能？
 -> node_35
 
@@ -341,6 +349,7 @@ cv: assets/audio/cv_postfx.ogg
 [node_36]
 bg: assets/bg/station.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 沒問題，GLSL Fragment Shader 已經寫好 Blur 管線，震動則用三角函數隨機位移。
 -> node_37
 
@@ -383,6 +392,7 @@ shake: 0.2
 [node_42]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 這就是寫程式的樂趣吧，把現實中的美景轉化成幾十行數學計算。
 -> node_43
 
@@ -400,6 +410,7 @@ bg: assets/bg/night_street.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 嗯，這能全面展示 <color=#55FF55>C++17</color> 底層指標控制與圖形學知識，無論投遞量化開發還是後端架構都很有說服力。
 -> node_45
 
@@ -413,6 +424,7 @@ cv: assets/audio/cv_encourage.ogg
 [node_46]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_happy.png
+speaking_char: none
 我: 謝謝學姐！有妳在真是太可靠了。
 -> node_47
 
@@ -631,6 +643,7 @@ bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 幀動畫的話，我可以用 AnimatedSprite 類別裁切 Sprite Sheet 來實現。
 -> node_80
 
@@ -644,6 +657,7 @@ cv: assets/audio/cv_wonder.ogg
 [node_81]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 是的，不過如果不畫幀圖，我們現成的 Easing 平滑移動與 Shader 也能營造立體生動感。
 -> node_82
 
@@ -706,6 +720,7 @@ bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 既然要衝刺，我們必須將工作拆分：學姐負責編寫宣傳劇本，我專注工具鏈打包。
 -> node_88
 
@@ -739,6 +754,7 @@ bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 另外在渲染器端，我實作了純向量繪製的原生除錯面板，摒棄所有外部肥大 GUI 框架。
 -> node_93
 
@@ -752,6 +768,7 @@ cv: assets/audio/cv_imgui.ogg
 [node_94]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 這樣測試多線結局時，就不需要每次重頭通關一次了。
 -> node_95
 
@@ -807,6 +824,7 @@ bg: assets/bg/sunset.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 哈哈，因為即將進入最後衝刺階段：資產保護與加密打包。
 -> node_100
 
@@ -822,6 +840,7 @@ cv: assets/audio/cv_protect.ogg
 [node_101]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 所以我寫了 `gality_packer.py`，把所有圖檔音效加密壓成二進位 `data.pak` 封裝。
 -> node_102
 
@@ -848,6 +867,7 @@ bg: assets/bg/night_street.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 夜晚很安靜，正好適合在大腦裡理順明日的自動化建置腳本 `build_game.bat`。
 -> node_105
 
@@ -861,6 +881,7 @@ cv: assets/audio/cv_joke.ogg
 [node_106]
 bg: assets/bg/night_street.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 畢竟自動化才能省下重複勞動的時間，這叫架構師的自覺。
 -> node_107
 
@@ -1000,12 +1021,14 @@ $ favorability += 15
 [node_126_perf]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 旁白: 審查員看著工作管理員中僅有數十 MB 的記憶體佔用，露出了驚嘆的表情。
 -> node_127
 
 [node_126_visual]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_happy.png
+speaking_char: none
 shake: 0.3
 旁白: 伴隨著落櫻雨與高斯模糊濾鏡的平滑切換，全場響起了一陣掌聲！
 -> node_127
@@ -1032,6 +1055,7 @@ cv: assets/audio/cv_invite.ogg
 [node_130]
 bg: assets/bg/clubroom.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 這當然是我們長遠以來的終極目標。
 -> node_131
 
@@ -1054,6 +1078,7 @@ cv: assets/audio/cv_alone.ogg
 [node_133]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 想說把程式碼的 Git Tag 打上 `v1.0.0-release`，給這個階段畫上完美句點。
 -> node_134
 
@@ -1954,6 +1979,7 @@ cv: assets/audio/cv_pres_07.ogg
 bg: assets/bg/hallway.jpg
 shake: 0.7
 char_center: assets/characters/president_serious.png
+speaking_char: none
 旁白: 在拔除插頭的瞬間，視網膜上殘留了一串十六進位代碼：`0xDEAD_CAFE_BEEF_6666`，伴隨一聲若有若無的少女悲鳴！
 -> node_234_insane
 
@@ -2089,6 +2115,7 @@ bg: assets/bg/classroom.jpg
 char: assets/characters/senior_normal.png
 blink_center: assets/characters/senior_normal_blink.png
 mouth_center: assets/characters/senior_normal_mouth_open.png
+speaking_char: none
 我: 我睡不太著。總覺得那個 666MB 的區塊不太對勁。
 -> node_249
 
@@ -2392,6 +2419,7 @@ cv: assets/audio/cv_36.ogg
 [node_287]
 bg: assets/bg/sunset.jpg
 char: assets/characters/senior_smile.png
+speaking_char: none
 我: 我也是。不管結果如何，能和大家一起走到這裡，我已經很滿足了。
 -> node_288
 
