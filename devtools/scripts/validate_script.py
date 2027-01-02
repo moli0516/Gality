@@ -253,6 +253,97 @@ def find_unknown_fx_directives(data, known_names):
 
 
 # ============================================================================
+# Meta namespace checks (meta.* / profile.*)
+# ============================================================================
+
+META_NAMESPACE_PREFIXES = ("meta.", "profile.")
+META_KEY_SCAN_PATTERN = re.compile(
+    r'\bX\s*\(\s*"?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)"?\s*\)'
+)
+
+
+def load_known_meta_keys(header_path="src/core/MetaKeys.hpp"):
+    """Scan the GALITY_META_COUNTERS(X) macro in src/core/MetaKeys.hpp.
+
+    Mirrors load_known_fx_names(): the C++ side owns the registry, the
+    validator reads it so the two cannot drift apart.
+    """
+    names = set()
+    path = Path(header_path)
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return names
+
+    in_macro = False
+    for line in lines:
+        if line.lstrip().startswith("#define") and "GALITY_META_COUNTERS(X)" in line:
+            in_macro = True
+            continue
+        if not in_macro:
+            continue
+        names.update(META_KEY_SCAN_PATTERN.findall(line))
+        if not line.rstrip().endswith("\\"):
+            break
+    return names
+
+
+def find_meta_namespace_issues(data, known_keys):
+    """Return (errors, warnings) for meta/profile usage in compiled JSON.
+
+    Errors (fail the run):
+      - a write to a reserved namespace (`mutations[].var`, legacy `flag`)
+      - a dotted read with an unknown namespace prefix (e.g. `metas.x`)
+    Warnings (informational):
+      - a reserved-namespace read of a key that is not in the engine registry;
+        such reads resolve to 0 at runtime.
+    """
+    errors = []
+    warnings = []
+
+    def check_read(node_id, where, name):
+        if not isinstance(name, str) or "." not in name:
+            return
+        if not name.startswith(META_NAMESPACE_PREFIXES):
+            errors.append((node_id, f"unknown namespace in {where} '{name}'"))
+        elif known_keys and name not in known_keys:
+            warnings.append((node_id, f"unknown meta key '{name}' in {where}"))
+
+    def check_write(node_id, name):
+        if not isinstance(name, str) or "." not in name:
+            return
+        if name.startswith(META_NAMESPACE_PREFIXES):
+            errors.append((node_id, f"write to read-only meta counter '{name}'"))
+        else:
+            errors.append((node_id, f"unknown namespace in write '{name}'"))
+
+    for node in data.get("nodes", []):
+        node_id = node.get("id", "?")
+
+        mutations = node.get("mutations")
+        if isinstance(mutations, list):
+            for mut in mutations:
+                if isinstance(mut, dict):
+                    check_write(node_id, mut.get("var", ""))
+        if isinstance(node.get("flag"), str):
+            check_write(node_id, node["flag"])
+
+        cond = node.get("condition")
+        if isinstance(cond, dict):
+            check_read(node_id, "condition", cond.get("var", cond.get("flag", "")))
+
+        choices = node.get("choices")
+        if isinstance(choices, list):
+            for choice in choices:
+                if isinstance(choice, dict):
+                    ref = choice.get("condition_var", "")
+                    if ref:
+                        check_read(node_id, "choice condition", ref)
+
+    return errors, warnings
+
+
+# ============================================================================
 # speaking_char checks
 # ============================================================================
 
@@ -553,6 +644,34 @@ Configuration file (optional):
         print()
 
     # ========================================================================
+    # 8. Meta namespaces (meta.* / profile.*)
+    #    read-only: writes are errors, unknown keys are warnings
+    # ========================================================================
+    known_meta = load_known_meta_keys()
+    meta_errors, meta_warnings = find_meta_namespace_issues(data, known_meta)
+
+    if meta_errors:
+        print(f"[ERROR] {len(meta_errors)} meta namespace issue(s):")
+        for node_id, message in meta_errors[:20]:
+            print(f"  - {node_id}: {message}")
+        if len(meta_errors) > 20:
+            print(f"  ... and {len(meta_errors) - 20} more")
+    elif not args.quiet:
+        print("[OK] No meta namespace write/prefix violations")
+
+    if meta_warnings:
+        print(f"[WARN] {len(meta_warnings)} unknown meta key reference(s):")
+        for node_id, message in meta_warnings[:20]:
+            print(f"  - {node_id}: {message}")
+        if len(meta_warnings) > 20:
+            print(f"  ... and {len(meta_warnings) - 20} more")
+    elif not args.quiet and known_meta:
+        print("[OK] All meta key references exist in the engine registry")
+
+    if not args.quiet:
+        print()
+
+    # ========================================================================
     # Summary
     # ========================================================================
     if not args.quiet:
@@ -562,7 +681,8 @@ Configuration file (optional):
         len(unexpected_unreachable) == 0 and
         len(dangling) == 0 and
         len(dead_ends) == 0 and
-        len(missing_map) == 0
+        len(missing_map) == 0 and
+        len(meta_errors) == 0
     )
 
     if ok:

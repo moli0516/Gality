@@ -68,7 +68,7 @@ jobs:
         run: |
           BREW_PREFIX="$(brew --prefix)"
           mkdir -p build/tests
-          for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry frame_source; do
+          for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry frame_source meta_blackboard; do
             g++ -std=c++17 -DGALITY_DEV_BUILD \
               -I"$BREW_PREFIX/include" -Isrc \
               "tests/$test.cpp" \
@@ -79,7 +79,7 @@ jobs:
 
       - name: Run C++ regression tests
         run: |
-          for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry frame_source; do
+          for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry frame_source meta_blackboard; do
             echo "Running $test"
             "./build/tests/$test"
           done

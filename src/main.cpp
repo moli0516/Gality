@@ -32,6 +32,7 @@
 #include "core/FontManager.hpp"
 #include "story/ScriptLoader.hpp"
 #include "core/Blackboard.hpp"
+#include "core/MetaBlackboard.hpp"
 #include "core/LRUCache.hpp"
 #include "story/StoryExecutor.hpp"
 #include "story/CharacterStageState.hpp"
@@ -118,6 +119,9 @@ struct GalityApp {
     sf::RenderTexture compositeBuffer;
     sf::RenderTexture logicalFrame;
 
+    // ⚠️ metaBlackboard 必須宣告在 blackboard 之前（blackboard 持有其非擁有指標，
+    //    宣告順序決定解構順序：metaBlackboard 後解構，不會留下懸空指標）。
+    MetaBlackboard metaBlackboard;
     Blackboard blackboard;
     LRUCache<std::string, std::shared_ptr<sf::Texture>> textureCache;
     StoryExecutor executor;
@@ -428,6 +432,9 @@ struct GalityApp {
         // 載入畫廊進度（全域持久）
         GalleryProgress::load();
 
+        // Meta blackboard：掛接引擎計數器（需早於任何條件節點求值）
+        blackboard.attachMetaStore(&metaBlackboard);
+
         // 5. 劇本
         rootNode = ScriptLoader::loadFromFile("assets/scripts/demo_long.json");
         if (!rootNode) {
@@ -652,7 +659,8 @@ struct GalityApp {
         titleMenu.registerAction("start", [this]() {
             titleMenu.onGameStart();
             titleMenu.setVisible(false);
-            blackboard = Blackboard();
+            blackboard.clearVars();                // 保留已掛接的 meta store
+            metaBlackboard.recordNewGame();        // meta.* 歸零、profile.playthroughs +1
             backlogUI.clear();
             dialogueBox.resetModes();
             fxChain.clear();
@@ -954,6 +962,8 @@ struct GalityApp {
         }
         SaveSnapshot snapshot;
         if (executor.rollback(snapshot)) {
+            // 每次成功回捲（pop 一個 snapshot）計一次；即使節點查表失敗狀態也已回捲。
+            metaBlackboard.recordRollback();
             if (nodeIndexMap.count(snapshot.currentNodeId)) {
                 audioManager.stopVoice();
                 executor.jumpToNode(nodeIndexMap[snapshot.currentNodeId]);
@@ -1114,7 +1124,8 @@ struct GalityApp {
         snapshot.cgImagePath = layerRenderer.getCurrentCG();
         snapshot.charPersistence = ScriptLoader::charPersistenceMode;
         snapshot.fxStates = fxChain.activeStates();
-        SaveManager::saveGame(filePath, snapshot);
+        bool saved = SaveManager::saveGame(filePath, snapshot);
+        if (saved) metaBlackboard.recordSave();   // meta.saves = 手動存檔次數
         audioManager.playSFX("save");
 
         // ====================================================================
@@ -1167,6 +1178,12 @@ struct GalityApp {
         SaveSnapshot snapshot;
         if (!SaveManager::loadGame(filePath, snapshot)) return;
         if (!nodeIndexMap.count(snapshot.currentNodeId)) return;
+
+        // 讀檔語意：meta 層不隨 rollback 還原，而是由存檔內容取代。
+        // Phase 1 存檔尚未包含 meta 區塊，等同「舊存檔」→ session 歸零後計一次 load。
+        // Phase 2 會把 resetSession() 換成從存檔還原 counters。
+        metaBlackboard.resetSession();
+        metaBlackboard.recordLoad();
 
         blackboard.setAllInts(snapshot.intFlags);
         executor.jumpToNode(nodeIndexMap[snapshot.currentNodeId]);
@@ -1885,7 +1902,9 @@ struct GalityApp {
                     snapshot.charPersistence = ScriptLoader::charPersistenceMode;
 
                     // ⚠️ 傳入 compositeBuffer 以存縮圖
-                    AutoSaveManager::performAutoSave(snapshot, &compositeBuffer);
+                    if (AutoSaveManager::performAutoSave(snapshot, &compositeBuffer)) {
+                        metaBlackboard.recordAutosave();   // meta.autosaves 與手動存檔分開計
+                    }
 
                     // ⚠️ 通知玩家
                     notificationUI.show(

@@ -11,6 +11,7 @@
 #include <cmath>
 #include "../core/FontManager.hpp"
 #include "../core/Blackboard.hpp"
+#include "../core/MetaKeys.hpp"
 #include "../core/AssetPack.hpp"
 #include "../story/StoryExecutor.hpp"
 #include "../story/StoryNode.hpp"
@@ -42,7 +43,8 @@ private:
         Blackboard,
         NodeJumper,
         Diagnostics,
-        Console
+        Console,
+        Meta
     };
     ActiveTab currentTab = ActiveTab::Blackboard;
 
@@ -106,12 +108,13 @@ private:
             {ActiveTab::Blackboard, "Blackboard"},
             {ActiveTab::NodeJumper, "Node Jumper"},
             {ActiveTab::Diagnostics, "Diagnostics"},
-            {ActiveTab::Console, "Console"}
+            {ActiveTab::Console, "Console"},
+            {ActiveTab::Meta, "Meta"}
         };
 
         float tabX = 35.0f;
         float tabY = 32.0f;
-        float tabW = 125.0f;
+        float tabW = 110.0f;   // 五個分頁需縮窄，維持 8px 間距且不超出面板右緣
         float tabH = 30.0f;
 
         for (const auto& [tabEnum, tabName] : tabs) {
@@ -682,6 +685,75 @@ public:
                     target.draw(text);
                 }
                 cursorY += 22.0f;
+            }
+        }
+
+        // ============================================================================
+        // Meta 分頁（唯讀：顯示引擎持有的 meta / profile 計數器）
+        // ============================================================================
+        else if (currentTab == ActiveTab::Meta) {
+            // 此分頁沒有任何輸入框、SET 按鈕或可點擊列，故不保留列命中範圍。
+            cachedBbRows.clear();
+
+            if (!blackboard.hasMetaStore()) {
+                maxScrollOffset = 0.0f;
+                scrollOffset = 0.0f;
+
+                sf::Text notAttached(*fontPtr);
+                notAttached.setCharacterSize(14);
+                notAttached.setFillColor(sf::Color(220, 170, 130));
+                std::string msg = "Meta store not attached";
+                notAttached.setString(sf::String::fromUtf8(msg.begin(), msg.end()));
+                notAttached.setPosition(sf::Vector2f(contentX, contentY));
+                target.draw(notAttached);
+            } else {
+                sf::Text hint(*fontPtr);
+                hint.setCharacterSize(13);
+                hint.setFillColor(sf::Color(160, 170, 185));
+                std::string hintStr = "Engine-owned counters (read-only):";
+                hint.setString(sf::String::fromUtf8(hintStr.begin(), hintStr.end()));
+                hint.setPosition(sf::Vector2f(contentX, contentY));
+                target.draw(hint);
+
+                // 逐一列出 GALITY_META_COUNTERS 的每個 key，分成 Session / Profile 兩組。
+                // 數值一律走 blackboard.readValue() 以反映即時 store 內容。
+                struct MetaLine {
+                    bool isHeader;
+                    std::string text;
+                };
+                std::vector<MetaLine> lines;
+                lines.push_back({true, "Session (meta.*)"});
+                for (const char* key : MetaKeys::kCounterNames) {
+                    if (!MetaKeys::isSessionKey(key)) continue;
+                    lines.push_back({false, std::string("   ") + key + " = " +
+                                            std::to_string(blackboard.readValue(key, 0))});
+                }
+                lines.push_back({true, "Profile (profile.*)"});
+                for (const char* key : MetaKeys::kCounterNames) {
+                    if (!MetaKeys::isProfileKey(key)) continue;
+                    lines.push_back({false, std::string("   ") + key + " = " +
+                                            std::to_string(blackboard.readValue(key, 0))});
+                }
+
+                float listStartY = contentY + 22.0f;
+                float rowH = 22.0f;
+                float totalHeight = (listStartY - contentY) + static_cast<float>(lines.size()) * rowH;
+                maxScrollOffset = std::max(0.0f, totalHeight - viewH);
+                clampScroll();
+
+                float cursorY = listStartY - scrollOffset;
+                for (const auto& line : lines) {
+                    if (cursorY + rowH >= listStartY && cursorY <= panelBottom - 15.0f) {
+                        sf::Text rowText(*fontPtr);
+                        rowText.setCharacterSize(14);
+                        rowText.setFillColor(line.isHeader ? sf::Color(255, 215, 0)
+                                                           : sf::Color(215, 220, 235));
+                        rowText.setString(sf::String::fromUtf8(line.text.begin(), line.text.end()));
+                        rowText.setPosition(sf::Vector2f(contentX, cursorY));
+                        target.draw(rowText);
+                    }
+                    cursorY += rowH;
+                }
             }
         }
 

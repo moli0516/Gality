@@ -7,6 +7,12 @@ from pathlib import Path, PurePosixPath
 FX_NAME_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]*$')
 FX_PARAM_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
+# Variable reference in `$` / `IF` lines: plain identifier, optionally
+# namespaced (`meta.rollbacks`, `profile.launches`). The meta namespaces are
+# engine-owned counters: readable in IF conditions, never writable by scripts.
+VAR_REF_PATTERN = r'[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?'
+META_NAMESPACE_PREFIXES = ("meta.", "profile.")
+
 SLOT_BASE_KEYS = (
     ("left", "char_left"),
     ("center", "char_center"),
@@ -30,6 +36,40 @@ def normalize_speaking_char(value: str) -> str:
     """
     lowered = value.strip().lower()
     return lowered if lowered in SPEAKING_CHAR_VALUES else "none"
+
+
+def split_var_namespace(name: str):
+    """Split `ns.key` into ("ns", "key"); plain variables return (None, name)."""
+    if "." not in name:
+        return None, name
+    ns, _, key = name.partition(".")
+    return ns, key
+
+
+def validate_write_var(name: str) -> None:
+    """Reject `$ meta.x += 1` (read-only meta counters) and unknown namespaces."""
+    ns, _ = split_var_namespace(name)
+    if ns is None:
+        return
+    if (ns + ".") in META_NAMESPACE_PREFIXES:
+        raise ValueError(
+            f"'{name}' is a read-only meta counter; scripts may only read it "
+            "in an IF condition, never write it"
+        )
+    raise ValueError(
+        f"Unknown variable namespace '{ns}.' in '{name}' (expected meta. or profile.)"
+    )
+
+
+def validate_read_var(name: str) -> None:
+    """Allow `meta.*` / `profile.*` reads; reject unknown dotted prefixes."""
+    ns, _ = split_var_namespace(name)
+    if ns is None:
+        return
+    if (ns + ".") not in META_NAMESPACE_PREFIXES:
+        raise ValueError(
+            f"Unknown variable namespace '{ns}.' in '{name}' (expected meta. or profile.)"
+        )
 
 
 def normalize_fx_directive(value: str) -> str:
@@ -212,32 +252,45 @@ class GalityCompiler:
                     })
                 continue
 
-            # 5. 解析變數賦值 $ favorability += 10
+            # 5. 解析變數賦值 $ favorability += 10  (meta.* / profile.* 唯讀，禁止寫入)
             if line.startswith("$"):
-                mut_match = re.match(r'^\$\s*(\w+)\s*(\+=|-=|=)\s*(-?\d+)', line)
-                if mut_match:
-                    var_name, op, val = mut_match.groups()
-                    if "mutations" not in current_node:
-                        current_node["mutations"] = []
-                    current_node["mutations"].append({
-                        "var": var_name,
-                        "op": op,
-                        "val": int(val)
-                    })
+                mut_match = re.match(
+                    rf'^\$\s*({VAR_REF_PATTERN})\s*(\+=|-=|=)\s*(-?\d+)', line
+                )
+                if not mut_match:
+                    # 只警告、不改變輸出：此行與以往一樣被忽略
+                    print(f"[GalityCompiler] Warning: malformed $ line ignored: {line}")
+                    continue
+                var_name, op, val = mut_match.groups()
+                validate_write_var(var_name)
+                if "mutations" not in current_node:
+                    current_node["mutations"] = []
+                current_node["mutations"].append({
+                    "var": var_name,
+                    "op": op,
+                    "val": int(val)
+                })
                 continue
 
             # 6. 解析條件分支 IF favorability >= 80 THEN node_tier_high ELSE node_tier_low
+            #    IF meta.rollbacks >= 1 THEN ... / IF profile.launches == 3 THEN ...
             if line.startswith("IF "):
-                cond_match = re.match(r'^IF\s+(\w+)\s*(>=|<=|>|<|==)\s*(-?\d+)\s+THEN\s+(\w+)\s+ELSE\s+(\w+)', line, re.IGNORECASE)
-                if cond_match:
-                    var_name, op, val, t_next, f_next = cond_match.groups()
-                    current_node["condition"] = {
-                        "var": var_name,
-                        "op": op,
-                        "val": int(val),
-                        "then": t_next,
-                        "else": f_next
-                    }
+                cond_match = re.match(
+                    rf'^IF\s+({VAR_REF_PATTERN})\s*(>=|<=|>|<|==)\s*(-?\d+)\s+THEN\s+(\w+)\s+ELSE\s+(\w+)',
+                    line, re.IGNORECASE)
+                if not cond_match:
+                    # 只警告、不改變輸出：此行與以往一樣被忽略
+                    print(f"[GalityCompiler] Warning: malformed IF line ignored: {line}")
+                    continue
+                var_name, op, val, t_next, f_next = cond_match.groups()
+                validate_read_var(var_name)
+                current_node["condition"] = {
+                    "var": var_name,
+                    "op": op,
+                    "val": int(val),
+                    "then": t_next,
+                    "else": f_next
+                }
                 continue
 
             # 7. 解析單行屬性 key: value
