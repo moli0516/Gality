@@ -459,6 +459,85 @@ layer disabled (the default). Phase 1 covers the interface, this source and the
 layer only — no Shared Memory or WebSocket source, no DSL directive and no real
 avatar model yet.
 
+**Shared-memory source (Phase 2A): `SharedMemoryFrameSource`.**
+`src/render/SharedMemoryFrameSource.hpp` is a header-only POSIX reader for a
+file-backed shared-memory channel, and `src/render/FrameShmLayout.hpp` is the
+single source of truth for its wire layout (constants, a 64-byte
+`FrameShmHeader`, and `static_assert`s on the size and every field offset).
+Neither file depends on SFML.
+
+> **Phase 2A is the engine receiver only.** No writer, no network/WebSocket
+> transport, no Python `live-bridge` producer and no LiveTalk adapter exist yet;
+> those are separate future work. Nothing in the engine creates the channel —
+> an external process must publish into the layout below first.
+
+*Channel contract* — a regular file mapped with `open` + `mmap(MAP_SHARED)` by
+the writer; both processes run on the same machine. All header integers are
+little-endian. A 64-byte header is followed immediately by the payload area:
+
+| Offset | Size | Field | Value / meaning |
+|---|---|---|---|
+| 0 | 8 | `magic` | ASCII `GALITYF1` (no NUL) |
+| 8 | 4 | `version` | `1` |
+| 12 | 4 | `headerSize` | `64` |
+| 16 | 4 | `width` | frame width in pixels, `> 0` |
+| 20 | 4 | `height` | frame height in pixels, `> 0` |
+| 24 | 4 | `pixelFormat` | `1` = tightly packed RGBA8, top-down, row-major, no padding |
+| 28 | 4 | `reserved` | writer sets `0`; the reader ignores it |
+| 32 | 8 | `frameIndex` | writer increments for every published frame, starting at `1` |
+| 40 | 8 | `timestampNs` | producer timestamp, informational, ignored by the engine |
+| 48 | 8 | `maxFrameBytes` | payload capacity = file size − 64 |
+| 56 | 8 | `payloadOffset` | `64` |
+| 64 | … | `payload` | RGBA8 bytes; frame size = `width * height * 4`, must be ≤ `maxFrameBytes` |
+
+**Limits.** `maxFrameBytes > 0`, the file size must equal
+`payloadOffset + maxFrameBytes`, and the total file size must be between 64
+bytes and 64 MiB inclusive (`kMaxChannelBytes = 64 * 1024 * 1024`). The
+documented default capacity for writers is 1920×1080×4 = 8,294,400 bytes (file
+size 8,294,464 bytes). The resolution is not fixed: `width`/`height` may change
+between frames as long as the bytes fit the capacity.
+
+**Writer obligations (flock).** The writer owns mutation: it creates, sizes
+(`ftruncate`) and maps the file, initialises the header while holding
+`flock(fd, LOCK_EX)` before publishing the first frame, and holds the same
+exclusive lock around every header + payload update. A restarted writer must
+re-initialise the header in place rather than truncate or recreate the file,
+because attached readers keep their mapping. `frameIndex` starts at 1 and is
+incremented per published frame; `frameIndex 0` means "nothing published yet"
+and is never reported by the reader.
+
+**Reader rules.** `poll()` never blocks: it attempts
+`flock(fd, LOCK_SH | LOCK_NB)`, returns `false` immediately when the lock is
+unavailable (`EWOULDBLOCK`/`EAGAIN`), and otherwise validates the header, copies
+the payload into a source-owned buffer and releases the lock. Latest-wins: only
+the header's current frame exists — there is no queue, so a reader that skips
+polls gets the newest frame and older frames are never replayed. A frame is new
+when its `frameIndex` differs from the last index this source reported (it does
+not have to be greater, so a writer restarting at 1 is picked up); the same
+`frameIndex` is never reported twice. Because the source owns the copied
+buffer, `FrameView::pixels` stays valid until the next `poll()` / `start()` /
+`stop()`. An invalid header mid-stream makes `poll()` return `false` while the
+previous `latest()` frame stays intact. The engine only opens an existing file
+read-only — it never creates, resizes, truncates or unlinks the channel.
+
+**Opt-in.** Launch with `GALITY_FRAME_SHM=/path/to/channel.shm`; unset, empty
+or `0` disables the source (the default). It takes precedence over
+`GALITY_TEST_PATTERN` (which is logged as ignored), and needs no script, config
+or asset change. On success the engine logs
+`[Boot] Shared memory frame source enabled (path=…)`.
+
+**Failure behaviour.** The bridge must create the channel file first. If the
+file is missing or invalid, `start()` does not throw — it closes/unmaps
+everything, leaves `isRunning() == false`, records a diagnostic in
+`lastError()`, the engine logs
+`[Boot] Shared memory frame source unavailable: <reason>`, the layer stays
+detached and the game boots normally. On non-POSIX targets (Windows,
+Emscripten) a compile-safe stub records an unsupported-platform error and never
+runs. `tests/shared_memory_frame_source.cpp` (compiled and run in CI) exercises
+the wire layout, every rejection path, latest-wins delivery, non-blocking
+locking against a writer holding `LOCK_EX`, view stability, resolution changes,
+writer restarts, mid-stream invalid headers, and stop/re-attach idempotence.
+
 #### `DialogueBox` — Text Rendering Engine
 
 This is the **most complex class** in the engine. It handles:

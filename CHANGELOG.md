@@ -5,7 +5,52 @@ All notable changes to Gality Engine will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
+## [Unreleased](https://github.com/moli0516/Gality/compare/v0.3.1...HEAD)
+
+### Added — Shared-memory frame source
+
+- **`SharedMemoryFrameSource`** (`src/render/SharedMemoryFrameSource.hpp`) — a
+  header-only POSIX receiver that lets an external process publish RGBA frames
+  into Gality. It opens an existing file read-only, maps it with
+  `mmap(MAP_SHARED)` and never creates, resizes, truncates or unlinks it. The
+  `FrameSource` contract, `FrameSourceLayer` and `TestPatternSource` are
+  unchanged, and neither new header depends on SFML.
+- **Channel contract** (`src/render/FrameShmLayout.hpp`) — single source of
+  truth for the wire layout: a 64-byte little-endian header (`GALITYF1` magic,
+  version 1, dimensions, RGBA8 pixel format, `frameIndex`, `timestampNs`,
+  `maxFrameBytes`, `payloadOffset`) followed by tightly packed RGBA8 pixels, with
+  `static_assert`s on the struct size and every field offset. Limits: file size
+  between 64 bytes and 64 MiB, file size == `payloadOffset + maxFrameBytes`,
+  documented default capacity 1920×1080×4 (file size 8,294,464 bytes); the
+  resolution may change between frames within that capacity.
+- **Synchronisation** — the writer holds `flock(LOCK_EX)` while initialising the
+  header and around every header + payload update; `poll()` attempts
+  `flock(LOCK_SH | LOCK_NB)` and returns `false` immediately when the lock is
+  taken, so the main loop never blocks. Latest-wins with no queue: a frame is new
+  when its `frameIndex` differs from the last one reported (a writer restarting
+  at 1 is picked up, the same index is never reported twice), the payload is
+  copied into a source-owned buffer so `FrameView::pixels` stays valid until the
+  next `poll()`/`start()`/`stop()`, and an invalid header mid-stream leaves
+  `latest()` intact.
+- **Opt-in via `GALITY_FRAME_SHM=/path/to/channel.shm`** — unset, empty or `0`
+  leaves it disabled (the default); it takes precedence over
+  `GALITY_TEST_PATTERN`, which is then logged as ignored. The writer (the future
+  `live-bridge`) must create the channel file first: if it is missing or invalid,
+  the engine logs `[Boot] Shared memory frame source unavailable: <reason>`, does
+  not attach the layer and boots normally. Non-POSIX targets get a compile-safe
+  stub that reports an unsupported-platform error.
+- **Tests** — `tests/shared_memory_frame_source.cpp` (with its own minimal POSIX
+  writer helper) covers the layout asserts, every `start()` rejection path,
+  valid attach, first poll, latest-wins, non-blocking reads against a writer
+  holding `LOCK_EX`, view stability, resolution changes, writer restarts,
+  mid-stream invalid headers and stop/re-attach idempotence; added to both CI
+  C++ test loops.
+- **Docs** — `docs/architecture.md` documents the wire layout table, flock rules,
+  latest-wins semantics, limits, env var and failure behaviour, and
+  `README.md` documents the launch flag.
+- **Phase 2A scope** — engine-side receiver only: no Python `live-bridge` writer,
+  no network/WebSocket transport, no LiveTalk adapter, no codec, no audio, no DSL
+  keyword and no story/asset change.
 
 ### Added — FrameSource layer
 

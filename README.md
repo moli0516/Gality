@@ -299,6 +299,23 @@ no script, config or asset change, and works with any build:
 GALITY_TEST_PATTERN=1 ./gality
 ```
 
+To consume an external POSIX shared-memory frame channel instead, launch with
+`GALITY_FRAME_SHM` pointing at the channel file:
+
+```bash
+GALITY_FRAME_SHM=/path/to/channel.shm ./gality
+```
+
+- Off by default: unset, empty or `0` leaves the shared-memory source disabled.
+- The **writer must create and initialise the channel file first**; Gality only
+  opens an existing file read-only and never creates it. If the file is missing
+  or invalid, the engine logs `[Boot] Shared memory frame source unavailable:
+  …` and boots normally without the frame layer.
+- `GALITY_FRAME_SHM` takes precedence over `GALITY_TEST_PATTERN` (the test
+  pattern is then logged as ignored).
+- Phase 2A is the engine-side receiver only; the channel layout and the flock
+  rules are documented in `docs/architecture.md`.
+
 Options: `-g/--gality FILE`, `-j/--jobs N`, `--clean`, `--no-compile`,
 `--no-validate`, `--no-pack`, `-h/--help`.
 
