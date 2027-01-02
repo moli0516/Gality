@@ -1,9 +1,18 @@
 #pragma once
 #include <climits>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <ios>
 #include <map>
 #include <string>
+#include <system_error>
+#include <utility>
+
+#include <nlohmann/json.hpp>
 
 #include "MetaKeys.hpp"
+#include "ResourcePath.hpp"
 
 // ============================================================================
 // MetaBlackboard — engine-owned counters that scripts may read but not write.
@@ -21,9 +30,10 @@
 // names, so a script (or stale JSON) can never corrupt a counter.
 //
 // Phase 2: the session layer is persisted per save slot through
-// SaveManager's "meta" block; the profile layer and event log are still
-// in-memory only and are added in later phases without changing this
-// read/record API.
+// SaveManager's "meta" block.
+// Phase 3: the profile layer is persisted installation-wide through
+// loadProfile()/saveProfile() (saves/profile_meta.json); the event log is
+// still added in a later phase without changing this read/record API.
 // ============================================================================
 class MetaBlackboard {
 public:
@@ -95,6 +105,122 @@ public:
         for (const auto& [key, value] : counters) {
             if (MetaKeys::isSessionKey(key)) sessionCounters_[key] = value;
         }
+    }
+
+    // ----- Phase 3: installation-wide profile persistence -------------------
+    // Default location of the profile file (resolved through
+    // ResourcePath::writable, so it follows the bundle writable redirect).
+    static constexpr const char* kDefaultProfilePath = "saves/profile_meta.json";
+
+    // JSON document written to disk / printed by --dump-profile-meta:
+    //   { "version": 1,
+    //     "counters": { "profile.launches": N, "profile.playthroughs": N } }
+    // Same qualified-key convention as the session block in the save file.
+    nlohmann::json profileJson() const {
+        nlohmann::json counters = nlohmann::json::object();
+        for (const auto& [key, value] : profileCounters_) {
+            counters[key] = value;
+        }
+        nlohmann::json doc = nlohmann::json::object();
+        doc["version"] = 1;
+        doc["counters"] = std::move(counters);
+        return doc;
+    }
+
+    // Reads the profile file into the profile layer. A missing, unreadable,
+    // wrong-typed or malformed file is never fatal: the layer keeps the seeded
+    // defaults (every known profile key = 0) and false is returned. Unknown
+    // keys (and session keys) inside "counters" are ignored.
+    bool loadProfile(const std::string& filePath) {
+        resetProfile();
+        try {
+            std::ifstream file(ResourcePath::writable(filePath));
+            if (!file.is_open()) return false;
+
+            nlohmann::json doc;
+            file >> doc;
+            if (!doc.is_object()) return false;
+
+            const auto countersIt = doc.find("counters");
+            if (countersIt == doc.end() || !countersIt->is_object()) return false;
+
+            for (auto it = countersIt->begin(); it != countersIt->end(); ++it) {
+                const std::string& key = it.key();
+                if (!MetaKeys::isProfileKey(key) || !MetaKeys::isKnownKey(key)) continue;
+                if (!it.value().is_number_integer()) continue;   // strings/floats/null dropped
+                // nlohmann's get<int>() silently wraps out-of-range values, so
+                // keep the counter at its seeded 0 instead of storing garbage.
+                if (it.value().is_number_unsigned()) {
+                    const std::uint64_t raw = it.value().get<std::uint64_t>();
+                    if (raw > static_cast<std::uint64_t>(INT_MAX)) continue;
+                    profileCounters_[key] = static_cast<int>(raw);
+                } else {
+                    const std::int64_t raw = it.value().get<std::int64_t>();
+                    if (raw < INT_MIN || raw > INT_MAX) continue;
+                    profileCounters_[key] = static_cast<int>(raw);
+                }
+            }
+            return true;
+        } catch (const std::exception&) {
+            // Corrupt JSON -> behave exactly like a missing file.
+            resetProfile();
+            return false;
+        }
+    }
+
+    // Atomic write, same approach as SaveManager::saveGame: fully write a
+    // sibling temp file, then rename it over the target so an interruption
+    // never leaves a truncated profile behind.
+    bool saveProfile(const std::string& filePath) const {
+        try {
+            std::filesystem::path outPath = ResourcePath::writable(filePath);
+            if (outPath.has_parent_path()) {
+                std::error_code dirEc;
+                std::filesystem::create_directories(outPath.parent_path(), dirEc);
+            }
+
+            std::filesystem::path tmpPath = outPath;
+            tmpPath += ".tmp";
+
+            {
+                std::ofstream file(tmpPath, std::ios::binary | std::ios::trunc);
+                if (!file.is_open()) return false;
+                file << profileJson().dump(4);
+                file.flush();
+                const bool wroteOk = file.good();
+                file.close();
+                if (!wroteOk || file.fail()) {
+                    std::error_code rmEc;
+                    std::filesystem::remove(tmpPath, rmEc);
+                    return false;
+                }
+            }
+
+            std::error_code renameEc;
+            std::filesystem::rename(tmpPath, outPath, renameEc);
+            if (renameEc) {
+                // Windows refuses to rename over an existing file; drop the old
+                // target and retry once (POSIX rename() replaces atomically).
+                std::error_code rmEc;
+                std::filesystem::remove(outPath, rmEc);
+                renameEc.clear();
+                std::filesystem::rename(tmpPath, outPath, renameEc);
+            }
+            if (renameEc) {
+                std::error_code rmEc;
+                std::filesystem::remove(tmpPath, rmEc);
+                return false;
+            }
+            return true;
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
+
+    // CLI helper: rewrites the profile file with the seeded zeros.
+    static bool resetProfileFile(const std::string& filePath) {
+        MetaBlackboard fresh;
+        return fresh.saveProfile(filePath);
     }
 
 private:

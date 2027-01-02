@@ -33,6 +33,7 @@
 #include "story/ScriptLoader.hpp"
 #include "core/Blackboard.hpp"
 #include "core/MetaBlackboard.hpp"
+#include "core/ProfileCli.hpp"
 #include "core/LRUCache.hpp"
 #include "story/StoryExecutor.hpp"
 #include "story/CharacterStageState.hpp"
@@ -435,6 +436,19 @@ struct GalityApp {
         // Meta blackboard：掛接引擎計數器（需早於任何條件節點求值）
         blackboard.attachMetaStore(&metaBlackboard);
 
+        // Meta blackboard（Phase 3）：profile 層（安裝全域）持久化。
+        // 讀檔 → 計一次啟動 → 立刻寫回；此處早於任何條件節點求值，
+        // 所以腳本讀到的 profile.* 一定是本次啟動的最新值。
+        const std::string profileMetaPath =
+            ResourcePath::writableStr(MetaBlackboard::kDefaultProfilePath);
+        metaBlackboard.loadProfile(profileMetaPath);
+        metaBlackboard.recordLaunch();
+        metaBlackboard.saveProfile(profileMetaPath);
+        std::cout << "[Meta] Profile loaded (launches="
+                  << metaBlackboard.read("profile.launches")
+                  << ", playthroughs=" << metaBlackboard.read("profile.playthroughs")
+                  << ")" << std::endl;
+
         // 5. 劇本
         rootNode = ScriptLoader::loadFromFile("assets/scripts/demo_long.json");
         if (!rootNode) {
@@ -661,6 +675,9 @@ struct GalityApp {
             titleMenu.setVisible(false);
             blackboard.clearVars();                // 保留已掛接的 meta store
             metaBlackboard.recordNewGame();        // meta.* 歸零、profile.playthroughs +1
+            // Phase 3：立刻寫回 profile 檔，避免在離開遊戲前當機而遺失這次計數
+            metaBlackboard.saveProfile(
+                ResourcePath::writableStr(MetaBlackboard::kDefaultProfilePath));
             backlogUI.clear();
             dialogueBox.resetModes();
             fxChain.clear();
@@ -1955,7 +1972,9 @@ struct GalityApp {
 // ============================================================================
 // 主程式入口
 // ============================================================================
-int main() {
+int main(int argc, char** argv) {
+    const ProfileCliOptions cliOptions = parseProfileCliFlags(argc, argv);
+
 #ifdef __APPLE__
     // macOS .app bundle：將 CWD 切到 Contents/Resources，
     // 使 data.pak 與 assets/ 的相對路徑讀取維持不變；可寫資料則改道
@@ -1965,6 +1984,13 @@ int main() {
         std::filesystem::current_path(ResourcePath::resourceDir());
     }
 #endif
+    // Meta profile CLI（Phase 3）：需在 ResourcePath::initialize 之後（路徑已
+    // 解析完成），且在建立視窗之前（--dump-profile-meta 不啟動遊戲）。
+    if (runProfileCli(cliOptions,
+                      ResourcePath::writableStr(MetaBlackboard::kDefaultProfilePath),
+                      std::cout)) {
+        return 0;
+    }
     #ifndef GALITY_DEV_BUILD
     #ifdef _WIN32
         // ⚠️ 隱藏 console（僅發行版）

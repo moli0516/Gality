@@ -1,5 +1,6 @@
 // Meta blackboard regression tests (Phase 1: in-memory session counters,
-// Phase 2: per-save persistence through SaveManager).
+// Phase 2: per-save persistence through SaveManager,
+// Phase 3: installation-wide profile persistence + CLI flags).
 //
 // Build (from repo root; link SFML like the main target):
 //   g++ -std=c++17 -DGALITY_DEV_BUILD -I/opt/homebrew/include -Isrc \
@@ -20,11 +21,13 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 
 #include "../src/core/Blackboard.hpp"
 #include "../src/core/MetaBlackboard.hpp"
 #include "../src/core/MetaKeys.hpp"
+#include "../src/core/ProfileCli.hpp"
 #include "../src/core/SaveManager.hpp"
 #include "../src/core/AutoSaveManager.hpp"
 #include "../src/story/ScriptLoader.hpp"
@@ -573,6 +576,408 @@ static void testPersistenceApiCompat() {
 }
 
 // ---------------------------------------------------------------------------
+// Phase 3: installation-wide profile persistence + CLI flags
+// ---------------------------------------------------------------------------
+
+static void testProfileRoundTrip() {
+    fs::path dir = makeTempDir("profile_roundtrip");
+    const std::string path = (dir / "profile_meta.json").string();
+
+    MetaBlackboard meta;
+    check(!meta.loadProfile(path), "loadProfile reports a missing profile file");
+    checkInt(meta.read("profile.launches"), 0, "missing profile file -> launches 0");
+    checkInt(meta.read("profile.playthroughs"), 0, "missing profile file -> playthroughs 0");
+    check(meta.profileCounters().size() == 2,
+          "missing profile file leaves exactly the two seeded profile keys");
+
+    meta.recordLaunch();
+    meta.recordLaunch();
+    meta.recordNewGame();          // playthroughs +1, launches untouched
+    check(meta.saveProfile(path), "saveProfile writes the profile file");
+    check(fs::exists(path), "profile file exists after saveProfile");
+    check(!hasTmpLeftovers(dir), "no .tmp leftovers after saveProfile");
+
+    MetaBlackboard reloaded;
+    check(reloaded.loadProfile(path), "loadProfile reads the saved profile");
+    checkInt(reloaded.read("profile.launches"), 2, "profile.launches round-trips");
+    checkInt(reloaded.read("profile.playthroughs"), 1, "profile.playthroughs round-trips");
+    check(reloaded.profileCounters() == meta.profileCounters(),
+          "whole profile layer round-trips exactly");
+
+    // On-disk shape: {"version":1,"counters":{...}} with sorted qualified keys.
+    json doc;
+    {
+        std::ifstream in(path);
+        in >> doc;
+    }
+    check(doc.is_object(), "profile file holds a JSON object");
+    checkInt(doc.value("version", 0), 1, "profile file carries version 1");
+    check(doc.contains("counters") && doc["counters"].is_object(),
+          "profile file carries an object of counters");
+    checkInt(doc["counters"].value("profile.launches", -1), 2,
+             "profile counters use the qualified registry key");
+    check(doc["counters"].size() == 2, "profile file stores only profile keys");
+    const std::string text = readWholeFile(path);
+    const auto posLaunches = text.find("\"profile.launches\"");
+    const auto posPlaythroughs = text.find("\"profile.playthroughs\"");
+    check(posLaunches != std::string::npos && posPlaythroughs != std::string::npos &&
+          posLaunches < posPlaythroughs,
+          "profile counters are written in deterministic sorted order");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+static void testProfileSimulatedRestarts() {
+    fs::path dir = makeTempDir("profile_restarts");
+    const std::string path = (dir / "profile_meta.json").string();
+
+    for (int launch = 1; launch <= 3; ++launch) {
+        MetaBlackboard meta;                 // simulates a fresh process
+        meta.loadProfile(path);
+        meta.recordLaunch();
+        const std::string tag = std::to_string(launch);
+        check(meta.saveProfile(path), "restart " + tag + ": profile saved");
+        checkInt(meta.read("profile.launches"), launch,
+                 "restart " + tag + ": launches advanced to " + tag);
+    }
+
+    MetaBlackboard after;
+    check(after.loadProfile(path), "profile readable after three launches");
+    checkInt(after.read("profile.launches"), 3, "three simulated restarts -> launches == 3");
+    checkInt(after.read("profile.playthroughs"), 0, "restarts never bump playthroughs");
+    check(!hasTmpLeftovers(dir), "restart loop leaves no .tmp leftovers");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+static void testProfileNewGame() {
+    fs::path dir = makeTempDir("profile_newgame");
+    const std::string path = (dir / "profile_meta.json").string();
+
+    {
+        json seeded = {
+            {"version", 1},
+            {"counters", {{"profile.launches", 5}, {"profile.playthroughs", 2}}}
+        };
+        std::ofstream out(path);
+        out << seeded.dump(4);
+    }
+
+    MetaBlackboard meta;
+    check(meta.loadProfile(path), "seeded profile loads");
+    meta.recordRollback();               // session counter the new game must clear
+    meta.recordNewGame();
+    checkInt(meta.read("profile.playthroughs"), 3, "new game bumps profile.playthroughs");
+    checkInt(meta.read("profile.launches"), 5, "new game leaves profile.launches alone");
+    checkInt(meta.read("meta.rollbacks"), 0, "new game still resets the session layer");
+
+    // The titleMenu "start" handler saves right after recordNewGame().
+    check(meta.saveProfile(path), "new game persists the profile immediately");
+    MetaBlackboard reloaded;
+    check(reloaded.loadProfile(path), "profile reloads after a new game");
+    checkInt(reloaded.read("profile.playthroughs"), 3,
+             "persisted playthroughs survive a crash before quitting");
+    checkInt(reloaded.read("profile.launches"), 5, "persisted launches survive too");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+static void testProfileDefaultsAndCorruption() {
+    fs::path dir = makeTempDir("profile_corrupt");
+
+    // Missing file.
+    {
+        MetaBlackboard meta;
+        check(!meta.loadProfile((dir / "absent" / "profile_meta.json").string()),
+              "missing profile path returns false");
+        checkInt(meta.read("profile.launches"), 0, "missing profile path -> launches 0");
+        checkInt(meta.read("profile.playthroughs"), 0, "missing profile path -> playthroughs 0");
+        check(meta.profileCounters().size() == 2, "missing profile path -> two seeded keys");
+    }
+
+    // Malformed or wrong-typed content: never crashes, always leaves defaults.
+    struct Case {
+        const char* name;
+        const char* content;
+        bool expectLoaded;
+    };
+    const Case cases[] = {
+        {"invalid json", "{ this is not json", false},
+        {"truncated json", "{\"version\":1,\"counters\":{\"profile.launches\":", false},
+        {"empty file", "", false},
+        {"top-level array", "[1, 2, 3]", false},
+        {"top-level string", "\"profile\"", false},
+        {"counters is a string", "{\"version\":1,\"counters\":\"oops\"}", false},
+        {"counters is an array", "{\"version\":1,\"counters\":[1, 2]}", false},
+        {"counters missing", "{\"version\":1}", false},
+        {"counter value is a string",
+         "{\"version\":1,\"counters\":{\"profile.launches\":\"many\"}}", true},
+        {"counter value is a float",
+         "{\"version\":1,\"counters\":{\"profile.playthroughs\":1.5}}", true},
+        {"counter value is null",
+         "{\"version\":1,\"counters\":{\"profile.launches\":null}}", true},
+        {"counter value is a bool",
+         "{\"version\":1,\"counters\":{\"profile.launches\":true}}", true},
+        {"counter value above INT_MAX",
+         "{\"version\":1,\"counters\":{\"profile.launches\":2147483648}}", true},
+        {"counter value below INT_MIN",
+         "{\"version\":1,\"counters\":{\"profile.playthroughs\":-2147483649}}", true},
+        {"counter value far out of range",
+         "{\"version\":1,\"counters\":{\"profile.launches\":123456789012345678901234567890}}",
+         true},
+    };
+    int index = 0;
+    for (const Case& testCase : cases) {
+        const fs::path path = dir / ("case_" + std::to_string(index++) + ".json");
+        {
+            std::ofstream out(path);
+            out << testCase.content;
+        }
+        MetaBlackboard meta;
+        meta.recordLaunch();          // stale in-memory state must not leak through
+        const bool loaded = meta.loadProfile(path.string());
+        const std::string name = testCase.name;
+        check(loaded == testCase.expectLoaded, "corrupt profile handled: " + name);
+        checkInt(meta.read("profile.launches"), 0, "defaults kept: " + name + " (launches)");
+        checkInt(meta.read("profile.playthroughs"), 0,
+                 "defaults kept: " + name + " (playthroughs)");
+        check(meta.profileCounters().size() == 2, "defaults kept: " + name + " (key set)");
+    }
+
+    // Unknown keys and session keys inside the profile file are ignored.
+    const fs::path mixed = dir / "mixed.json";
+    {
+        json doc = {
+            {"version", 1},
+            {"counters", {
+                {"profile.launches", 4},
+                {"profile.bogus", 99},
+                {"meta.saves", 7},
+                {"notakey", 5}
+            }}
+        };
+        std::ofstream out(mixed);
+        out << doc.dump(2);
+    }
+    MetaBlackboard meta;
+    check(meta.loadProfile(mixed.string()), "profile with extra keys still loads");
+    checkInt(meta.read("profile.launches"), 4, "known profile key is loaded");
+    checkInt(meta.read("profile.playthroughs"), 0, "missing profile key keeps its seeded 0");
+    check(meta.profileCounters().count("profile.bogus") == 0,
+          "unknown profile key is ignored");
+    check(meta.profileCounters().count("meta.saves") == 0,
+          "session key inside the profile file is ignored");
+    check(meta.profileCounters().size() == 2,
+          "profile layer holds only the two known profile keys");
+    checkInt(meta.read("meta.saves"), 0, "session layer untouched by a profile load");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+static void testProfileResetAndAtomicWrite() {
+    fs::path dir = makeTempDir("profile_reset");
+    const std::string path = (dir / "profile_meta.json").string();
+
+    {
+        json seeded = {
+            {"version", 1},
+            {"counters", {{"profile.launches", 7}, {"profile.playthroughs", 4}}}
+        };
+        std::ofstream out(path);
+        out << seeded.dump(4);
+    }
+
+    MetaBlackboard meta;
+    check(meta.loadProfile(path), "populated profile loads");
+    checkInt(meta.read("profile.launches"), 7, "reset test: launches loaded");
+    checkInt(meta.read("profile.playthroughs"), 4, "reset test: playthroughs loaded");
+    meta.resetProfile();
+    checkInt(meta.read("profile.launches"), 0, "resetProfile zeroes launches");
+    checkInt(meta.read("profile.playthroughs"), 0, "resetProfile zeroes playthroughs");
+    check(meta.profileCounters().size() == 2, "resetProfile keeps both known keys");
+    check(meta.saveProfile(path), "reset saved to disk");
+
+    MetaBlackboard reloaded;
+    check(reloaded.loadProfile(path), "reset profile reloads");
+    checkInt(reloaded.read("profile.launches"), 0, "persisted launches are 0 after reset");
+    checkInt(reloaded.read("profile.playthroughs"), 0,
+             "persisted playthroughs are 0 after reset");
+
+    // CLI reset helper rewrites the file with the seeded zeros.
+    {
+        MetaBlackboard dirty;
+        dirty.loadProfile(path);
+        dirty.recordLaunch();
+        dirty.recordLaunch();
+        dirty.recordNewGame();
+        check(dirty.saveProfile(path), "dirty profile written before CLI reset");
+    }
+    check(MetaBlackboard::resetProfileFile(path), "resetProfileFile rewrites the file");
+    MetaBlackboard afterCliReset;
+    check(afterCliReset.loadProfile(path), "profile loads after the CLI reset");
+    checkInt(afterCliReset.read("profile.launches"), 0, "CLI reset zeroes launches");
+    checkInt(afterCliReset.read("profile.playthroughs"), 0, "CLI reset zeroes playthroughs");
+
+    // Atomic overwrite: repeated saves replace the target and leave no .tmp.
+    for (int i = 1; i <= 3; ++i) {
+        MetaBlackboard writer;
+        writer.loadProfile(path);
+        writer.recordLaunch();
+        const std::string tag = std::to_string(i);
+        check(writer.saveProfile(path), "atomic overwrite " + tag + " succeeds");
+        check(!hasTmpLeftovers(dir),
+              "atomic overwrite " + tag + " leaves no .tmp leftovers");
+    }
+    MetaBlackboard finalState;
+    check(finalState.loadProfile(path), "profile loads after repeated overwrites");
+    checkInt(finalState.read("profile.launches"), 3,
+             "each overwrite advanced launches exactly once");
+
+    // A stray .tmp from an interrupted write is never read as the profile.
+    {
+        std::ofstream stray(dir / "profile_meta.json.tmp");
+        stray << "{\"version\":1,\"counters\":{\"profile.launches\":99}}";
+    }
+    MetaBlackboard ignoreTmp;
+    check(ignoreTmp.loadProfile(path), "target still loads with a stray .tmp present");
+    checkInt(ignoreTmp.read("profile.launches"), 3, "stray .tmp is not read as the profile");
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+static bool parseJson(const std::string& text, json& out) {
+    try {
+        out = json::parse(text);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+static void testProfileCliFlags() {
+    {
+        const char* argv[] = {"gality"};
+        const ProfileCliOptions opt = parseProfileCliFlags(1, argv);
+        check(!opt.resetProfile && !opt.dumpProfile, "no args -> no profile CLI flags");
+    }
+    {
+        const char* argv[] = {"gality", "--reset-profile-meta"};
+        const ProfileCliOptions opt = parseProfileCliFlags(2, argv);
+        check(opt.resetProfile, "--reset-profile-meta is parsed");
+        check(!opt.dumpProfile, "--reset-profile-meta alone does not dump");
+    }
+    {
+        const char* argv[] = {"gality", "--dump-profile-meta"};
+        const ProfileCliOptions opt = parseProfileCliFlags(2, argv);
+        check(opt.dumpProfile, "--dump-profile-meta is parsed");
+        check(!opt.resetProfile, "--dump-profile-meta alone does not reset");
+    }
+    {
+        const char* argv[] = {"gality", "--dump-profile-meta", "--reset-profile-meta",
+                              "--not-a-flag"};
+        const ProfileCliOptions opt = parseProfileCliFlags(4, argv);
+        check(opt.resetProfile && opt.dumpProfile,
+              "both profile CLI flags can be combined");
+    }
+    {
+        const ProfileCliOptions opt = parseProfileCliFlags(0, nullptr);
+        check(!opt.resetProfile && !opt.dumpProfile, "argc 0 is handled safely");
+    }
+
+    fs::path dir = makeTempDir("profile_cli");
+    const std::string path = (dir / "profile_meta.json").string();
+    {
+        MetaBlackboard seeded;
+        seeded.loadProfile(path);
+        seeded.recordLaunch();
+        seeded.recordLaunch();
+        check(seeded.saveProfile(path), "CLI fixture profile written");
+    }
+
+    // --dump-profile-meta: JSON only on stdout, main() asked to exit 0.
+    {
+        ProfileCliOptions dumpOnly;
+        dumpOnly.dumpProfile = true;
+        std::ostringstream out;
+        check(runProfileCli(dumpOnly, path, out), "--dump-profile-meta asks main() to exit 0");
+        json doc;
+        const bool parsed = parseJson(out.str(), doc);
+        check(parsed, "--dump-profile-meta prints parseable JSON only");
+        if (parsed) {
+            checkInt(doc.value("version", 0), 1, "dumped profile carries version 1");
+            checkInt(doc["counters"].value("profile.launches", -1), 2,
+                     "dumped profile shows the persisted launches");
+            checkInt(doc["counters"].value("profile.playthroughs", -1), 0,
+                     "dumped profile shows the persisted playthroughs");
+        }
+    }
+
+    // reset + dump: zeros printed, stdout still pure JSON.
+    {
+        ProfileCliOptions resetAndDump;
+        resetAndDump.resetProfile = true;
+        resetAndDump.dumpProfile = true;
+        std::ostringstream out;
+        check(runProfileCli(resetAndDump, path, out), "reset + dump still exits 0");
+        json doc;
+        const bool parsed = parseJson(out.str(), doc);
+        check(parsed, "reset + dump prints pure JSON");
+        if (parsed) {
+            checkInt(doc["counters"].value("profile.launches", -1), 0,
+                     "reset + dump reports launches 0");
+            checkInt(doc["counters"].value("profile.playthroughs", -1), 0,
+                     "reset + dump reports playthroughs 0");
+        }
+    }
+
+    // --reset-profile-meta alone keeps booting, so initialize() counts launch 1.
+    {
+        ProfileCliOptions resetOnly;
+        resetOnly.resetProfile = true;
+        std::ostringstream out;
+        check(!runProfileCli(resetOnly, path, out),
+              "--reset-profile-meta keeps normal booting");
+        check(out.str().find("reset") != std::string::npos,
+              "--reset-profile-meta logs the reset");
+    }
+    {
+        MetaBlackboard booted;
+        booted.loadProfile(path);
+        booted.recordLaunch();
+        checkInt(booted.read("profile.launches"), 1,
+                 "first launch after --reset-profile-meta is 1");
+    }
+
+    // Dump on a fresh installation prints defaults and creates nothing.
+    {
+        const std::string freshPath = (dir / "fresh" / "profile_meta.json").string();
+        ProfileCliOptions dumpDefault;
+        dumpDefault.dumpProfile = true;
+        std::ostringstream out;
+        check(runProfileCli(dumpDefault, freshPath, out),
+              "dump on a missing profile still exits 0");
+        json doc;
+        const bool parsed = parseJson(out.str(), doc);
+        check(parsed, "dump on a missing profile prints defaults JSON");
+        if (parsed) {
+            checkInt(doc["counters"].value("profile.launches", -1), 0,
+                     "dump on a missing profile reports launches 0");
+            checkInt(doc["counters"].value("profile.playthroughs", -1), 0,
+                     "dump on a missing profile reports playthroughs 0");
+        }
+        check(!fs::exists(freshPath), "dump never creates a profile file");
+    }
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// ---------------------------------------------------------------------------
 // ScriptLoader: IF meta.* resolves through the attached store
 // ---------------------------------------------------------------------------
 
@@ -636,6 +1041,12 @@ int main() {
     testLoadPathCounters();
     testAtomicSave();
     testPersistenceApiCompat();
+    testProfileRoundTrip();
+    testProfileSimulatedRestarts();
+    testProfileNewGame();
+    testProfileDefaultsAndCorruption();
+    testProfileResetAndAtomicWrite();
+    testProfileCliFlags();
     testScriptConditionReadsMeta();
 
     if (g_failures > 0) {
