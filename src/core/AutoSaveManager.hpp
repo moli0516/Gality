@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <map>
 #include <filesystem>
 #include <algorithm>
 #include <iostream>
@@ -41,9 +42,14 @@ public:
 
     // ========================================================================
     // 執行自動存檔（含縮圖）
+    // metaCounters（可選，Phase 2）：轉交給 SaveManager::saveGame 寫入存檔的
+    // meta 區塊。呼叫端必須傳入「已含這次自動存檔」的前瞻計數
+    // （metaBlackboard.sessionCountersWith("meta.autosaves")），並在回傳 true
+    // 之後才呼叫 recordAutosave()，失敗時記憶體計數維持不變。
     // ========================================================================
     static bool performAutoSave(SaveSnapshot snapshot,
-                                 const sf::RenderTexture* compositeBuffer = nullptr) {
+                                 const sf::RenderTexture* compositeBuffer = nullptr,
+                                 const std::map<std::string, int>* metaCounters = nullptr) {
         if (!ConfigManager::config.save.autoSave) return false;
 
         int maxSlots = ConfigManager::config.save.maxAutoSaves;
@@ -81,7 +87,7 @@ public:
         std::string newPath = ResourcePath::writableStr("saves/autosave_1.json");
         snapshot.updateTimestamp();
 
-        bool ok = SaveManager::saveGame(newPath, snapshot);
+        bool ok = SaveManager::saveGame(newPath, snapshot, metaCounters);
 
         if (!ok) {
             std::cerr << "[AutoSave] Failed to save: " << newPath << std::endl;

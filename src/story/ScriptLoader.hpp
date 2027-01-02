@@ -260,6 +260,8 @@ public:
             }
 
             if (!node->mutations.empty()) {
+                // `meta.*` / `profile.*` are read-only: Blackboard ignores writes
+                // to reserved names, so no extra guard is needed here.
                 node->actionFunc = [node](Blackboard& bb) {
                     for (const auto& mut : node->mutations) {
                         if (mut.op == "+=") bb.addInt(mut.variable, mut.value);
@@ -282,7 +284,9 @@ public:
 
                 node->conditionFunc = [flag, op, threshold, tNext, fNext]
                                       (Blackboard& bb) -> std::shared_ptr<StoryNode> {
-                    int currentVal = bb.getInt(flag, 0);
+                    // readValue resolves `meta.*` / `profile.*` through the meta
+                    // store and plain variables through the blackboard flags.
+                    int currentVal = bb.readValue(flag, 0);
                     bool passed = false;
                     if (op == ">=") passed = (currentVal >= threshold);
                     else if (op == "<=") passed = (currentVal <= threshold);

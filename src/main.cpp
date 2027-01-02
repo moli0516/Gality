@@ -32,6 +32,8 @@
 #include "core/FontManager.hpp"
 #include "story/ScriptLoader.hpp"
 #include "core/Blackboard.hpp"
+#include "core/MetaBlackboard.hpp"
+#include "core/ProfileCli.hpp"
 #include "core/LRUCache.hpp"
 #include "story/StoryExecutor.hpp"
 #include "story/CharacterStageState.hpp"
@@ -118,6 +120,9 @@ struct GalityApp {
     sf::RenderTexture compositeBuffer;
     sf::RenderTexture logicalFrame;
 
+    // ⚠️ metaBlackboard 必須宣告在 blackboard 之前（blackboard 持有其非擁有指標，
+    //    宣告順序決定解構順序：metaBlackboard 後解構，不會留下懸空指標）。
+    MetaBlackboard metaBlackboard;
     Blackboard blackboard;
     LRUCache<std::string, std::shared_ptr<sf::Texture>> textureCache;
     StoryExecutor executor;
@@ -428,6 +433,22 @@ struct GalityApp {
         // 載入畫廊進度（全域持久）
         GalleryProgress::load();
 
+        // Meta blackboard：掛接引擎計數器（需早於任何條件節點求值）
+        blackboard.attachMetaStore(&metaBlackboard);
+
+        // Meta blackboard（Phase 3）：profile 層（安裝全域）持久化。
+        // 讀檔 → 計一次啟動 → 立刻寫回；此處早於任何條件節點求值，
+        // 所以腳本讀到的 profile.* 一定是本次啟動的最新值。
+        const std::string profileMetaPath =
+            ResourcePath::writableStr(MetaBlackboard::kDefaultProfilePath);
+        metaBlackboard.loadProfile(profileMetaPath);
+        metaBlackboard.recordLaunch();
+        metaBlackboard.saveProfile(profileMetaPath);
+        std::cout << "[Meta] Profile loaded (launches="
+                  << metaBlackboard.read("profile.launches")
+                  << ", playthroughs=" << metaBlackboard.read("profile.playthroughs")
+                  << ")" << std::endl;
+
         // 5. 劇本
         rootNode = ScriptLoader::loadFromFile("assets/scripts/demo_long.json");
         if (!rootNode) {
@@ -652,7 +673,11 @@ struct GalityApp {
         titleMenu.registerAction("start", [this]() {
             titleMenu.onGameStart();
             titleMenu.setVisible(false);
-            blackboard = Blackboard();
+            blackboard.clearVars();                // 保留已掛接的 meta store
+            metaBlackboard.recordNewGame();        // meta.* 歸零、profile.playthroughs +1
+            // Phase 3：立刻寫回 profile 檔，避免在離開遊戲前當機而遺失這次計數
+            metaBlackboard.saveProfile(
+                ResourcePath::writableStr(MetaBlackboard::kDefaultProfilePath));
             backlogUI.clear();
             dialogueBox.resetModes();
             fxChain.clear();
@@ -954,6 +979,8 @@ struct GalityApp {
         }
         SaveSnapshot snapshot;
         if (executor.rollback(snapshot)) {
+            // 每次成功回捲（pop 一個 snapshot）計一次；即使節點查表失敗狀態也已回捲。
+            metaBlackboard.recordRollback();
             if (nodeIndexMap.count(snapshot.currentNodeId)) {
                 audioManager.stopVoice();
                 executor.jumpToNode(nodeIndexMap[snapshot.currentNodeId]);
@@ -1114,7 +1141,13 @@ struct GalityApp {
         snapshot.cgImagePath = layerRenderer.getCurrentCG();
         snapshot.charPersistence = ScriptLoader::charPersistenceMode;
         snapshot.fxStates = fxChain.activeStates();
-        SaveManager::saveGame(filePath, snapshot);
+        // Phase 2：寫入檔案的計數必須已包含「這一次」存檔，因此先做前瞻副本
+        // （meta.saves + 1）；寫檔成功才把記憶體計數推進到同一個值，失敗則
+        // 記憶體與檔案都不變。
+        const std::map<std::string, int> pendingCounters =
+            metaBlackboard.sessionCountersWith("meta.saves");
+        bool saved = SaveManager::saveGame(filePath, snapshot, &pendingCounters);
+        if (saved) metaBlackboard.recordSave();   // meta.saves = 手動存檔次數
         audioManager.playSFX("save");
 
         // ====================================================================
@@ -1165,8 +1198,19 @@ struct GalityApp {
     #ifndef __EMSCRIPTEN__
         std::string filePath = ResourcePath::writableStr("saves/save_slot_" + std::to_string(slotIndex) + ".json");
         SaveSnapshot snapshot;
-        if (!SaveManager::loadGame(filePath, snapshot)) return;
+        std::map<std::string, int> savedMetaCounters;
+        if (!SaveManager::loadGame(filePath, snapshot, &savedMetaCounters)) return;
         if (!nodeIndexMap.count(snapshot.currentNodeId)) return;
+
+        // 讀檔語意：meta 層不隨 rollback 還原，而是由存檔內容取代。
+        // 有 meta 區塊 → 還原該存檔的 session counters；舊存檔（沒有 meta 區塊）
+        // → session 歸零。兩種情況都再計一次本次讀檔。
+        if (!savedMetaCounters.empty()) {
+            metaBlackboard.restoreSessionCounters(savedMetaCounters);
+        } else {
+            metaBlackboard.resetSession();
+        }
+        metaBlackboard.recordLoad();
 
         blackboard.setAllInts(snapshot.intFlags);
         executor.jumpToNode(nodeIndexMap[snapshot.currentNodeId]);
@@ -1885,7 +1929,12 @@ struct GalityApp {
                     snapshot.charPersistence = ScriptLoader::charPersistenceMode;
 
                     // ⚠️ 傳入 compositeBuffer 以存縮圖
-                    AutoSaveManager::performAutoSave(snapshot, &compositeBuffer);
+                    // Phase 2：與手動存檔同一規則，檔案內的 meta.autosaves 已含這次。
+                    const std::map<std::string, int> pendingCounters =
+                        metaBlackboard.sessionCountersWith("meta.autosaves");
+                    if (AutoSaveManager::performAutoSave(snapshot, &compositeBuffer, &pendingCounters)) {
+                        metaBlackboard.recordAutosave();   // meta.autosaves 與手動存檔分開計
+                    }
 
                     // ⚠️ 通知玩家
                     notificationUI.show(
@@ -1923,7 +1972,9 @@ struct GalityApp {
 // ============================================================================
 // 主程式入口
 // ============================================================================
-int main() {
+int main(int argc, char** argv) {
+    const ProfileCliOptions cliOptions = parseProfileCliFlags(argc, argv);
+
 #ifdef __APPLE__
     // macOS .app bundle：將 CWD 切到 Contents/Resources，
     // 使 data.pak 與 assets/ 的相對路徑讀取維持不變；可寫資料則改道
@@ -1933,6 +1984,13 @@ int main() {
         std::filesystem::current_path(ResourcePath::resourceDir());
     }
 #endif
+    // Meta profile CLI（Phase 3）：需在 ResourcePath::initialize 之後（路徑已
+    // 解析完成），且在建立視窗之前（--dump-profile-meta 不啟動遊戲）。
+    if (runProfileCli(cliOptions,
+                      ResourcePath::writableStr(MetaBlackboard::kDefaultProfilePath),
+                      std::cout)) {
+        return 0;
+    }
     #ifndef GALITY_DEV_BUILD
     #ifdef _WIN32
         // ⚠️ 隱藏 console（僅發行版）

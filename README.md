@@ -554,7 +554,7 @@ Instead, we extend VS Code and expose runtime debugging tools.
 | **Mouse Wheel Up / Backspace** | Rollback (Time Machine) |
 | **Tab / H** | Toggle History Backlog |
 | **Escape** | Settings / Close modal |
-| **F1 / `~`** | DebugOverlay (Blackboard, Node Jumper, Diagnostics) |
+| **F1 / `~`** | DebugOverlay (Blackboard, Node Jumper, Diagnostics, Console, Meta) |
 | **F2** | NodeGraphViewer (DAG tree + live inspector) |
 | **F3** | Dev-only UI theme editor (`ui_theme.json`, live preview) |
 | **F5 / F9** | Quick Save / Quick Load |

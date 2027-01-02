@@ -36,6 +36,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phase 1 scope** — interface, test pattern source and render layer only: no
   Shared Memory or WebSocket source, no DSL directive and no real avatar model.
 
+### Added — Meta blackboard counters
+
+- **Read-only engine counters (`meta.*`, `profile.*`)** — two-layer meta
+  blackboard kept outside story variables, so rollback and normal save
+  snapshots never capture it. Session counters (`meta.rollbacks`,
+  `meta.saves`, `meta.autosaves`, `meta.loads`) are scoped to one save slot;
+  profile counters (`profile.launches`, `profile.playthroughs`) are scoped to
+  the installation. Scripts read them in `IF` conditions; the compiler and
+  `validate_script.py` reject writes to reserved namespaces and unknown
+  dotted namespaces, and the validator warns on unknown keys (which evaluate
+  to 0). The registry lives in `src/core/MetaKeys.hpp`
+  (`GALITY_META_COUNTERS(X)`).
+- **Persistence** — manual saves and autosaves store the session counters as
+  a top-level `"meta": {"version": 1, "counters": {...}}` block; saves written
+  before this change load normally with every `meta.*` at 0, and a damaged
+  block is ignored. A counter includes the save being written and only
+  advances in memory when the write succeeds. Profile counters live in
+  `saves/profile_meta.json` (versioned; atomic temp-file + rename write;
+  missing or corrupt file falls back to zeros). `profile.launches` is counted
+  and saved on every boot, and `profile.playthroughs` is saved immediately
+  when a new game starts.
+- **Profile CLI** — `--dump-profile-meta` prints the profile JSON and exits
+  without opening a window or writing files; `--reset-profile-meta` rewrites
+  the profile file with zeroed counters and then boots normally.
+- **DebugOverlay Meta tab and scaling** — new read-only `Meta` tab lists every
+  session and profile counter from the registry (live values, no inputs or SET
+  buttons). DebugOverlay metrics and text sizes now scale from a 720p logical
+  canvas (1x–3x via `uiScale`, 1.5x at 1080p) so the overlay stays legible at
+  high resolutions.
+- **Tests and docs** — `tests/meta_blackboard.cpp` (274 checks covering the
+  registry, read routing, read-only writes, saturation, save/autosave
+  round-trips, legacy saves, profile load/save/reset, CLI parsing and dump
+  output); `devtools/tests/test_meta_namespace.py` (21 tests for the
+  compiler/validator rules); CI runs both. `docs/script_language.md` documents
+  script usage and `docs/architecture.md` documents the design, file formats,
+  hooks and flags.
+
 ### Added — Auto-attached face parts
 
 - **Naming-convention face parts** — when a node sets a base character
