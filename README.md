@@ -291,6 +291,14 @@ a loose `assets/` copy for hot reload. Run it with:
 cd dist-dev && ./gality
 ```
 
+To display the built-in frame-source test pattern instead of the stage, launch
+with `GALITY_TEST_PATTERN=1`. It is off by default (unset, empty or `0`), needs
+no script, config or asset change, and works with any build:
+
+```bash
+GALITY_TEST_PATTERN=1 ./gality
+```
+
 Options: `-g/--gality FILE`, `-j/--jobs N`, `--clean`, `--no-compile`,
 `--no-validate`, `--no-pack`, `-h/--help`.
 
@@ -343,7 +351,7 @@ The C++ tests live in `tests/` and are built/run by the macOS CI job with:
 ```bash
 BREW_PREFIX="$(brew --prefix)"
 mkdir -p build/tests
-for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry; do
+for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry frame_source; do
   g++ -std=c++17 -DGALITY_DEV_BUILD \
     -I"$BREW_PREFIX/include" -Isrc \
     "tests/$test.cpp" \
@@ -352,7 +360,7 @@ for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_re
     -o "build/tests/$test"
 done
 
-for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry; do
+for test in ui_text_mainmenu nine_slice_regression layered_character_parts fx_registry frame_source; do
   echo "Running $test"
   "./build/tests/$test"
 done
