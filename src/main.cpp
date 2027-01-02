@@ -41,6 +41,7 @@
 #include "render/ChoiceUI.hpp"
 #include "render/LayerRenderer.hpp"
 #include "render/FrameSourceLayer.hpp"
+#include "render/SharedMemoryFrameSource.hpp"
 #include "render/TestPatternSource.hpp"
 #include "render/BlinkController.hpp"
 #include "render/MouthController.hpp"
@@ -131,8 +132,9 @@ struct GalityApp {
     DialogueBox dialogueBox;
     ChoiceUI choiceUI;
     LayerRenderer layerRenderer;
-    // ⚠️ 動態影格層（預設關閉，僅 GALITY_TEST_PATTERN=1 時啟用）
+    // ⚠️ 動態影格層（預設關閉，僅 GALITY_FRAME_SHM=<path> 或 GALITY_TEST_PATTERN=1 時啟用）
     std::unique_ptr<TestPatternSource> testPatternSource;
+    std::unique_ptr<SharedMemoryFrameSource> sharedMemoryFrameSource;
     FrameSourceLayer frameSourceLayer;
     AudioManager audioManager;
     BacklogUI backlogUI;
@@ -192,11 +194,52 @@ struct GalityApp {
     {}
 
     // ========================================================================
-    // 動態影格來源（Opt-in：僅 GALITY_TEST_PATTERN=1 時啟用）
+    // 動態影格來源（Opt-in：GALITY_FRAME_SHM=<path> 或 GALITY_TEST_PATTERN=1）
+    //
+    // GALITY_FRAME_SHM 優先：它一旦啟用，就完全取代 GALITY_TEST_PATTERN。
+    // 通道檔案必須由外部寫端（未來的 live-bridge）先建立；附加失敗只記錄訊息，
+    // 遊戲照常啟動。
     // ========================================================================
+    static bool isFrameSourceEnvEnabled(const char* value) {
+        return value != nullptr && value[0] != '\0' && std::string(value) != "0";
+    }
+
+    // 回傳 true 表示 GALITY_FRAME_SHM 已啟用並處理完畢（不論成功或失敗），
+    // 呼叫端不得再退回 GALITY_TEST_PATTERN。
+    bool configureSharedMemoryFrameSourceFromEnv() {
+        const char* env = std::getenv("GALITY_FRAME_SHM");
+        if (!isFrameSourceEnvEnabled(env)) {
+            return false;
+        }
+
+        const std::string path(env);
+        if (isFrameSourceEnvEnabled(std::getenv("GALITY_TEST_PATTERN"))) {
+            std::cout << "[Boot] GALITY_TEST_PATTERN is ignored while "
+                         "GALITY_FRAME_SHM is enabled" << std::endl;
+        }
+
+        sharedMemoryFrameSource = std::make_unique<SharedMemoryFrameSource>(path);
+        sharedMemoryFrameSource->start();
+        if (!sharedMemoryFrameSource->isRunning()) {
+            std::cout << "[Boot] Shared memory frame source unavailable: "
+                      << sharedMemoryFrameSource->lastError() << std::endl;
+            sharedMemoryFrameSource.reset();
+            return true;
+        }
+
+        frameSourceLayer.setSource(sharedMemoryFrameSource.get());
+        std::cout << "[Boot] Shared memory frame source enabled (path="
+                  << path << ")" << std::endl;
+        return true;
+    }
+
     void configureFrameSourceFromEnv() {
+        if (configureSharedMemoryFrameSourceFromEnv()) {
+            return;
+        }
+
         const char* env = std::getenv("GALITY_TEST_PATTERN");
-        if (env == nullptr || env[0] == '\0' || std::string(env) == "0") {
+        if (!isFrameSourceEnvEnabled(env)) {
             return;
         }
 
