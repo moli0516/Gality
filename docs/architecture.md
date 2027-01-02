@@ -225,6 +225,106 @@ public:
 - **No type checking.** If a script writes `$ favorability += 10`, the engine trusts it. The compiler catches typos.
 - **Snapshot-friendly.** `getAllInts()` returns a copy of the entire map. This is used by `SaveManager` and `StoryExecutor::recordSnapshot()`.
 
+#### `MetaBlackboard` — Engine-Owned Counters
+
+`Blackboard` holds story variables that scripts own. `MetaBlackboard` holds
+counters that the **engine** owns and scripts may only read. Both layers are
+kept outside `Blackboard::intVars`, so `getAllInts()` / `SaveSnapshot` never
+capture them and Time Machine rollback never rewinds them.
+
+```cpp
+class MetaBlackboard {
+public:
+    // Engine-only hooks
+    void recordRollback();
+    void recordSave();
+    void recordAutosave();
+    void recordLoad();
+    void recordLaunch();
+    void recordNewGame();   // resets meta.* and bumps profile.playthroughs
+
+    int read(const std::string& qualifiedName, int defaultValue = 0) const;
+    bool loadProfile(const std::string& filePath);
+    bool saveProfile(const std::string& filePath) const;
+};
+```
+
+The counter registry is the `GALITY_META_COUNTERS(X)` macro in
+`src/core/MetaKeys.hpp`. It is the single source of truth: the C++ table is
+generated from it and `validate_script.py` scans the same macro, so the
+validator cannot drift from the engine.
+
+| Counter | Layer | Bumped by |
+|---|---|---|
+| `meta.rollbacks` | Session | successful rollback (`executor.rollback()` returns true) |
+| `meta.saves` | Session | successful manual save |
+| `meta.autosaves` | Session | successful autosave |
+| `meta.loads` | Session | after restoring a save |
+| `profile.launches` | Profile | every boot |
+| `profile.playthroughs` | Profile | starting a new game from the title |
+
+**Design decisions:**
+
+- **Attached, not owned.** `main.cpp` calls
+  `blackboard.attachMetaStore(&metaBlackboard)` early in `initialize()`,
+  before any condition node can be evaluated. `Blackboard::readValue()`
+  routes `meta.*` / `profile.*` reads to the store; `setInt()`, `addInt()`
+  and `setBool()` ignore reserved names and log a warning once per key. With
+  no store attached (unit tests), reads return the default.
+- **Monotonic and saturating.** `bump()` stops at `INT_MAX`, and
+  `sessionCountersWith()` saturates a prospective increment, so counters never
+  overflow. Every known key is seeded to 0, which keeps persisted JSON
+  deterministic.
+- **Counters include the save being written.** Manual save and autosave ask
+  `MetaBlackboard::sessionCountersWith("meta.saves" | "meta.autosaves")` for a
+  prospective copy, write that copy into the file, and only call `recordSave()`
+  / `recordAutosave()` when the write succeeds. In-memory and on-disk values
+  always agree, and a failed write changes nothing.
+- **Session persistence (save slots).** Each save carries a top-level block,
+  with qualified registry names in sorted order:
+
+  ```json
+  "meta": { "version": 1, "counters": { "meta.autosaves": 1, "meta.loads": 2, "meta.rollbacks": 0, "meta.saves": 3 } }
+  ```
+
+  Saves without this block (legacy saves) load normally; the session layer is
+  reset to seeded zeros. Unknown keys or a damaged block are ignored and never
+  fail the load.
+- **Load and new-game order.** Load: restore (or reset) the session layer →
+  `recordLoad()` → `blackboard.setAllInts()` → `executor.jumpToNode()`. New
+  game: `blackboard.clearVars()` (this keeps the attached store) →
+  `recordNewGame()` → save the profile immediately, so a crash before the next
+  save cannot lose the playthrough count.
+- **Profile persistence (installation).** Boot loads
+  `saves/profile_meta.json`, calls `recordLaunch()`, and writes the profile
+  back before the script runs, so scripts always see this boot's value:
+
+  ```json
+  { "version": 1, "counters": { "profile.launches": 5, "profile.playthroughs": 2 } }
+  ```
+
+  The path is resolved through `ResourcePath::writable()`, so a macOS `.app`
+  bundle stores it under `~/Library/Application Support/Gality/`. A missing,
+  malformed, wrong-typed or out-of-range file falls back to zeros (never
+  fatal); unknown keys are dropped. Writes go to a sibling `.tmp` file and are
+  renamed over the target, with a remove-and-retry fallback for Windows.
+- **CLI flags (`src/core/ProfileCli.hpp`).** Parsed in `main()` after
+  `ResourcePath::initialize()` and before the window is created:
+  - `--dump-profile-meta` prints the profile JSON to stdout and exits 0 without
+    booting or writing any file.
+  - `--reset-profile-meta` rewrites the profile file with zeroed counters, then
+    lets the game boot normally, so `profile.launches` starts again at 1.
+- **Debug view.** The F1 `DebugOverlay` has a fifth, read-only `Meta` tab that
+  lists every registry key split into `Session (meta.*)` and
+  `Profile (profile.*)` groups, reading live values through
+  `Blackboard::readValue()`. It has no inputs or SET buttons; if no store is
+  attached it shows `Meta store not attached`. All DebugOverlay metrics are
+  defined on a 720p logical canvas and multiplied by
+  `uiScale = clamp(logicalHeight / 720, 1.0, 3.0)` through `px()` /
+  `textPx()` (1.5x at 1080p).
+
+---
+
 #### `SaveManager` — Deterministic Serialization
 
 Save files are **JSON**, not binary. Why?

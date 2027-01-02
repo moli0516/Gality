@@ -458,6 +458,54 @@ IF never_set >= 1 THEN a ELSE b
 
 `never_set` is 0, so this goes to `b`.
 
+### Read-Only Meta Counters (`meta.*` / `profile.*`)
+
+The engine also maintains two layers of counters. Scripts can read them in
+conditions, but never write them — they are not ordinary Blackboard variables.
+
+| Counter | Layer | Increments when |
+|---|---|---|
+| `meta.rollbacks` | Session | a Time Machine rollback succeeds |
+| `meta.saves` | Session | a manual save succeeds |
+| `meta.autosaves` | Session | an autosave succeeds |
+| `meta.loads` | Session | a save is loaded |
+| `profile.launches` | Profile | the game boots |
+| `profile.playthroughs` | Profile | a new game starts from the title |
+
+**Session layer (`meta.*`)** — scoped to one playthrough. Counters survive
+rollback (rolling back does not undo earlier counts). Each save file stores
+its own session counters: writing a save counts that save, and loading the
+file replaces the session layer with the stored values before adding 1 to
+`meta.loads`. Starting a new game resets every `meta.*` counter to 0. Saves
+written before meta counters existed load normally with all `meta.*` at 0.
+
+**Profile layer (`profile.*`)** — scoped to the installation and kept across
+all saves in `saves/profile_meta.json` (inside the OS writable data
+directory). `profile.launches` counts every boot, while
+`profile.playthroughs` counts only new-game starts.
+
+Read a counter with the normal `IF` condition syntax:
+
+```gality
+[meta_gate]
+IF profile.playthroughs >= 2 THEN veteran_route ELSE fresh_route
+
+[lazy_reader]
+IF meta.loads >= 5 THEN hint_shown ELSE no_hint
+```
+
+**Rules**:
+- `meta.*` and `profile.*` are reserved, engine-owned namespaces. Writing to
+  them (`$ meta.saves += 1`) fails the compiler and `validate_script.py`, and
+  a hand-edited script JSON that writes one is ignored at runtime.
+- Only the six names above exist. Reading an unknown `meta.*` / `profile.*`
+  key gives a validator warning and evaluates to 0.
+- Any other dotted name (for example `metas.saves`) is a compiler error.
+- Values are saturating 32-bit integers: an increment at the maximum leaves
+  the value there instead of wrapping around.
+
+---
+
 ### Variable Naming Convention
 
 Gality's demo uses:

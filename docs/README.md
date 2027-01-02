@@ -252,7 +252,7 @@ wait: 2.0
 
 | Key                | Action                                              |
 | ------------------ | --------------------------------------------------- |
-| **F1**             | DebugOverlay (Blackboard, Node Jumper, Diagnostics) |
+| **F1**             | DebugOverlay (Blackboard, Node Jumper, Diagnostics, Console, Meta) |
 | **F2**             | NodeGraphViewer (DAG tree)                          |
 | **Tab** / **H**    | Toggle Backlog                                      |
 | **Mouse Wheel Up** | Rollback                                            |
