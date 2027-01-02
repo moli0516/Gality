@@ -296,6 +296,69 @@ sprite.setPosition({slotCenterX, baselineY});
 
 This means **any sprite size works**. You can drop in 512×1024 or 2048×4096 sprites without touching code.
 
+#### `FrameSource` / `FrameSourceLayer` — Dynamic Frame Layer
+
+The only place in the engine that writes pixels into a texture at runtime. The
+interface is deliberately model-agnostic so external producers can be added
+later without touching the renderer.
+
+```cpp
+namespace gality {
+
+// Tightly packed RGBA8, top-down; pixels stay valid until the next
+// poll() / start() / stop().
+struct FrameView {
+    const std::uint8_t* pixels = nullptr;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint64_t frameIndex = 0;
+};
+
+class FrameSource {
+public:
+    virtual ~FrameSource() = default;
+    virtual void start() = 0;
+    virtual void stop() = 0;
+    virtual bool isRunning() const = 0;
+    virtual bool poll() = 0;                     // non-blocking; true only on a new frame
+    virtual const FrameView& latest() const = 0; // pixels == nullptr before the first frame
+};
+
+} // namespace gality
+```
+
+**Design rules:**
+
+- **No SFML in the interface.** `src/render/FrameSource.hpp` includes only
+  `<cstdint>`, so a source can be a procedural generator, a shared-memory
+  reader or a network client without dragging in SFML. The renderer owns the
+  GPU upload.
+- **Single-threaded: poll, then upload.** `FrameSourceLayer::update()` runs in
+  `GalityApp::update()` right after `layerRenderer.update(deltaTime)` and calls
+  `poll()` exactly once per frame. `sf::Texture::resize()` and
+  `sf::Texture::update()` are called only when `poll()` returns true, so a
+  static frame costs nothing. Frames produced faster than the render rate are
+  dropped (latest-wins), never queued, and a hidden layer skips polling
+  entirely.
+- **Ownership.** `GalityApp` owns the source (`std::unique_ptr`); the layer
+  holds a non-owning `FrameSource*` set with `setSource()`, and
+  `GalityApp` declares the source before the layer so the layer never outlives
+  it. Replacing or clearing the source drops the layer's current frame.
+- **Draw order.** `frameSourceLayer.draw(sceneBuffer)` is called immediately
+  after `layerRenderer.draw(sceneBuffer)` and before
+  `dialogueBox.draw(sceneBuffer)`, scaled to fill the logical 1920×1080 scene.
+  The frame therefore reads as stage content: under every UI element, and
+  piped through `transitionSystem`, PostFX and the FX chain like any other
+  scene buffer content.
+
+**Built-in source:** `TestPatternSource` is a header-only 320×180 @ 30 fps
+generator (rotating colour bars, sweeping highlight band, binary frame-counter
+strip along the bottom). It is opt-in for debugging and testing: launch with
+`GALITY_TEST_PATTERN=1` to attach it, while unset, empty or `0` leaves the
+layer disabled (the default). Phase 1 covers the interface, this source and the
+layer only — no Shared Memory or WebSocket source, no DSL directive and no real
+avatar model yet.
+
 #### `DialogueBox` — Text Rendering Engine
 
 This is the **most complex class** in the engine. It handles:
@@ -459,6 +522,8 @@ Voice lines pan left/right based on `active_char`. Subtle, but effective.
 └─────────────────────────────────────────────────────────────┘
 ```
 
+Step 3 also polls the dynamic frame layer: `frameSourceLayer.update()` asks the attached `FrameSource` for a new frame and uploads only when one arrived, and `frameSourceLayer.draw(sceneBuffer)` runs in step 4 right after `layerRenderer.draw(sceneBuffer)` and before the dialogue box.
+
 ### Node Transition Flow
 
 When the player advances past a `Dialogue` node:
@@ -589,6 +654,9 @@ public:
 - **No worker threads.** Asset loading is synchronous.
 - **No async.** Node transitions block until complete.
 - **No locks.** No mutexes, no atomics, no data races.
+- **No producer threads.** Frame sources are polled synchronously from the main
+  loop (`poll()` must return immediately), and the resulting `sf::Texture`
+  upload happens on that same thread.
 
 **Why?** Because a visual novel doesn't need threads. The workload is:
 

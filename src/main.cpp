@@ -38,6 +38,8 @@
 #include "render/DialogueBox.hpp"
 #include "render/ChoiceUI.hpp"
 #include "render/LayerRenderer.hpp"
+#include "render/FrameSourceLayer.hpp"
+#include "render/TestPatternSource.hpp"
 #include "render/BlinkController.hpp"
 #include "render/MouthController.hpp"
 #include "render/BacklogUI.hpp"
@@ -124,6 +126,9 @@ struct GalityApp {
     DialogueBox dialogueBox;
     ChoiceUI choiceUI;
     LayerRenderer layerRenderer;
+    // ⚠️ 動態影格層（預設關閉，僅 GALITY_TEST_PATTERN=1 時啟用）
+    std::unique_ptr<TestPatternSource> testPatternSource;
+    FrameSourceLayer frameSourceLayer;
     AudioManager audioManager;
     BacklogUI backlogUI;
     GalleryUI galleryUI;  
@@ -180,6 +185,23 @@ struct GalityApp {
         , weatherSystem(gality::logicalSize())
         , transitionSystem(gality::logicalSize())
     {}
+
+    // ========================================================================
+    // 動態影格來源（Opt-in：僅 GALITY_TEST_PATTERN=1 時啟用）
+    // ========================================================================
+    void configureFrameSourceFromEnv() {
+        const char* env = std::getenv("GALITY_TEST_PATTERN");
+        if (env == nullptr || env[0] == '\0' || std::string(env) == "0") {
+            return;
+        }
+
+        testPatternSource = std::make_unique<TestPatternSource>();
+        frameSourceLayer.setSource(testPatternSource.get());
+        testPatternSource->start();
+        std::cout << "[Boot] Test pattern frame source enabled ("
+                  << testPatternSource->width() << "x" << testPatternSource->height()
+                  << " @ " << testPatternSource->fps() << " fps)" << std::endl;
+    }
 
     void configureLayeredPartControllers() {
         const auto& cp = uiTheme.characterParts;
@@ -667,6 +689,9 @@ struct GalityApp {
 #endif
             window.close();
         });
+
+        // 16. 動態影格來源（opt-in）
+        configureFrameSourceFromEnv();
 
         initialized = true;
         std::cout << "[Boot] Initialization complete" << std::endl;
@@ -1740,6 +1765,7 @@ struct GalityApp {
         titleMenu.update(deltaTime);
         audioManager.update(deltaTime);
         layerRenderer.update(deltaTime);
+        frameSourceLayer.update();
         weatherSystem.update(deltaTime);
         fxChain.update(deltaTime);
         notificationUI.update(deltaTime);
@@ -1774,6 +1800,7 @@ struct GalityApp {
     void render() {
         sceneBuffer.clear(sf::Color(20, 20, 30));
         layerRenderer.draw(sceneBuffer);
+        frameSourceLayer.draw(sceneBuffer);
 
         if (!titleMenu.isVisible() && !executor.isFinished()) {
             auto currentNode = executor.getCurrentNode();

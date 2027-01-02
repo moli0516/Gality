@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]https://github.com/moli0516/Gality/compare/v0.3.1...HEAD
 
+### Added — FrameSource layer
+
+- **Model-agnostic frame source interface** — `gality::FrameSource`
+  (`start`/`stop`/`isRunning`/`poll`/`latest`) and `gality::FrameView`
+  (tightly packed RGBA8 pixels, width, height, monotonic `frameIndex`).
+  `src/render/FrameSource.hpp` has no SFML dependency, so future producers
+  (Shared Memory, WebSocket, …) can implement it without touching the
+  renderer. `poll()` must never block, and newer frames win: stale frames are
+  dropped, never queued.
+- **`FrameSourceLayer`** — polls the attached source once per frame from
+  `GalityApp::update()` and uploads to its `sf::Texture` only when `poll()`
+  reports a new frame (no upload happens otherwise). It draws fullscreen in
+  `sceneBuffer` right after `layerRenderer.draw()` and before the dialogue box,
+  so it sits under the UI and goes through transitions, PostFX and the FX chain.
+  The layer holds a non-owning `FrameSource*`; `GalityApp` owns the source.
+- **`TestPatternSource`** — built-in 320×180 @ 30 fps generator: rotating colour
+  bars, a sweeping highlight band and a binary frame-counter strip along the
+  bottom. Fixed rate, latest-wins, no threads and no sleeps — a stalled main
+  loop jumps straight to the newest frame instead of replaying skipped ones.
+- **Opt-in via `GALITY_TEST_PATTERN=1`** — unset, empty or `0` leaves the layer
+  disabled, which is the default; no script, config or asset change is needed,
+  so default behaviour and existing scripts are unchanged.
+- **Tests** — `tests/frame_source.cpp` covers fixed-rate/latest-wins semantics,
+  the encoded frame counter, upload-only-on-new-frame behaviour, visibility
+  gating, texture resize and the fullscreen draw; added to the CI C++ test
+  build/run loop.
+- **Phase 1 scope** — interface, test pattern source and render layer only: no
+  Shared Memory or WebSocket source, no DSL directive and no real avatar model.
+
 ### Added — Auto-attached face parts
 
 - **Naming-convention face parts** — when a node sets a base character
