@@ -1124,7 +1124,12 @@ struct GalityApp {
         snapshot.cgImagePath = layerRenderer.getCurrentCG();
         snapshot.charPersistence = ScriptLoader::charPersistenceMode;
         snapshot.fxStates = fxChain.activeStates();
-        bool saved = SaveManager::saveGame(filePath, snapshot);
+        // Phase 2：寫入檔案的計數必須已包含「這一次」存檔，因此先做前瞻副本
+        // （meta.saves + 1）；寫檔成功才把記憶體計數推進到同一個值，失敗則
+        // 記憶體與檔案都不變。
+        const std::map<std::string, int> pendingCounters =
+            metaBlackboard.sessionCountersWith("meta.saves");
+        bool saved = SaveManager::saveGame(filePath, snapshot, &pendingCounters);
         if (saved) metaBlackboard.recordSave();   // meta.saves = 手動存檔次數
         audioManager.playSFX("save");
 
@@ -1176,13 +1181,18 @@ struct GalityApp {
     #ifndef __EMSCRIPTEN__
         std::string filePath = ResourcePath::writableStr("saves/save_slot_" + std::to_string(slotIndex) + ".json");
         SaveSnapshot snapshot;
-        if (!SaveManager::loadGame(filePath, snapshot)) return;
+        std::map<std::string, int> savedMetaCounters;
+        if (!SaveManager::loadGame(filePath, snapshot, &savedMetaCounters)) return;
         if (!nodeIndexMap.count(snapshot.currentNodeId)) return;
 
         // 讀檔語意：meta 層不隨 rollback 還原，而是由存檔內容取代。
-        // Phase 1 存檔尚未包含 meta 區塊，等同「舊存檔」→ session 歸零後計一次 load。
-        // Phase 2 會把 resetSession() 換成從存檔還原 counters。
-        metaBlackboard.resetSession();
+        // 有 meta 區塊 → 還原該存檔的 session counters；舊存檔（沒有 meta 區塊）
+        // → session 歸零。兩種情況都再計一次本次讀檔。
+        if (!savedMetaCounters.empty()) {
+            metaBlackboard.restoreSessionCounters(savedMetaCounters);
+        } else {
+            metaBlackboard.resetSession();
+        }
         metaBlackboard.recordLoad();
 
         blackboard.setAllInts(snapshot.intFlags);
@@ -1902,7 +1912,10 @@ struct GalityApp {
                     snapshot.charPersistence = ScriptLoader::charPersistenceMode;
 
                     // ⚠️ 傳入 compositeBuffer 以存縮圖
-                    if (AutoSaveManager::performAutoSave(snapshot, &compositeBuffer)) {
+                    // Phase 2：與手動存檔同一規則，檔案內的 meta.autosaves 已含這次。
+                    const std::map<std::string, int> pendingCounters =
+                        metaBlackboard.sessionCountersWith("meta.autosaves");
+                    if (AutoSaveManager::performAutoSave(snapshot, &compositeBuffer, &pendingCounters)) {
                         metaBlackboard.recordAutosave();   // meta.autosaves 與手動存檔分開計
                     }
 

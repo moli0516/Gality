@@ -20,8 +20,10 @@
 // Blackboard::readValue(); Blackboard::setInt/addInt/setBool refuse reserved
 // names, so a script (or stale JSON) can never corrupt a counter.
 //
-// Phase 1: in-memory only. Persistence (save-file meta block, profile file,
-// event log) is added in later phases without changing this read/record API.
+// Phase 2: the session layer is persisted per save slot through
+// SaveManager's "meta" block; the profile layer and event log are still
+// in-memory only and are added in later phases without changing this
+// read/record API.
 // ============================================================================
 class MetaBlackboard {
 public:
@@ -69,6 +71,22 @@ public:
 
     const std::map<std::string, int>& sessionCounters() const { return sessionCounters_; }
     const std::map<std::string, int>& profileCounters() const { return profileCounters_; }
+
+    // Phase 2 persistence helper: a copy of the session layer with one counter
+    // already advanced. The counters stored in a save file must include the
+    // save that is being written, so callers hand this prospective copy to
+    // SaveManager and only call record*() once the write succeeded — in-memory
+    // and on-disk values then always agree, and a failed write changes nothing.
+    std::map<std::string, int> sessionCountersWith(const std::string& key,
+                                                   int delta = 1) const {
+        std::map<std::string, int> prospective = sessionCounters_;
+        int& value = prospective[key];
+        long long next = static_cast<long long>(value) + delta;
+        if (next > INT_MAX) next = INT_MAX;
+        if (next < INT_MIN) next = INT_MIN;
+        value = static_cast<int>(next);
+        return prospective;
+    }
 
     // Phase 2 hook: loading a save replaces the whole session layer with the
     // counters stored in that save (never rolled back by time-machine).

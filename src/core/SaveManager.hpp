@@ -1,6 +1,7 @@
 #pragma once
 #include <nlohmann/json.hpp>
 #include <fstream>
+#include <filesystem>
 #include <string>
 #include <iostream>
 #include <unordered_map>
@@ -46,7 +47,14 @@ struct SaveSnapshot {
 
 class SaveManager {
 public:
-    static bool saveGame(const std::string& filePath, SaveSnapshot& snapshot) {
+    // metaCounters (optional, Phase 2): session-scoped meta blackboard counters
+    // written as a top-level "meta" block:
+    //   { "version": 1, "counters": { "meta.saves": 3, ... } }
+    // Keys are the fully qualified registry names used by MetaBlackboard, and
+    // come out in deterministic sorted order (std::map / nlohmann::json both
+    // keep object keys sorted). Pass nullptr (the default) to write no block.
+    static bool saveGame(const std::string& filePath, SaveSnapshot& snapshot,
+                         const std::map<std::string, int>* metaCounters = nullptr) {
         try {
             snapshot.updateTimestamp();
 
@@ -105,10 +113,60 @@ public:
                 saveJson["activeSlot"] = nullptr;
             }
 
+            // ----- meta blackboard block (optional) -----
+            if (metaCounters != nullptr) {
+                json countersJson = json::object();
+                for (const auto& [key, value] : *metaCounters) {
+                    countersJson[key] = value;
+                }
+                json metaJson = json::object();
+                metaJson["version"] = 1;
+                metaJson["counters"] = std::move(countersJson);
+                saveJson["meta"] = std::move(metaJson);
+            }
+
             std::filesystem::path outPath = ResourcePath::writable(filePath);
-            std::ofstream file(outPath);
-            if (!file.is_open()) return false;
-            file << saveJson.dump(4);
+            // Atomic write: fully write a sibling temp file, then rename it over
+            // the target so a crash/interruption never leaves a truncated save.
+            std::filesystem::path tmpPath = outPath;
+            tmpPath += ".tmp";
+
+            {
+                std::ofstream file(tmpPath, std::ios::binary | std::ios::trunc);
+                if (!file.is_open()) return false;
+                const std::string payload = saveJson.dump(4);
+                file << payload;
+                file.flush();
+                const bool wroteOk = file.good();
+                file.close();
+                if (!wroteOk || file.fail()) {
+                    std::error_code rmEc;
+                    std::filesystem::remove(tmpPath, rmEc);
+                    std::cerr << "[SaveManager] Save failed: cannot write "
+                              << tmpPath.string() << std::endl;
+                    return false;
+                }
+            }
+
+            std::error_code renameEc;
+            std::filesystem::rename(tmpPath, outPath, renameEc);
+            if (renameEc) {
+                // Windows refuses to rename over an existing file; drop the old
+                // target and retry once (POSIX rename() replaces atomically).
+                std::error_code rmEc;
+                std::filesystem::remove(outPath, rmEc);
+                renameEc.clear();
+                std::filesystem::rename(tmpPath, outPath, renameEc);
+            }
+            if (renameEc) {
+                std::error_code rmEc;
+                std::filesystem::remove(tmpPath, rmEc);
+                std::cerr << "[SaveManager] Save failed: rename to "
+                          << outPath.string() << " (" << renameEc.message() << ")"
+                          << std::endl;
+                return false;
+            }
+
             std::cout << "[SaveManager] Saved: " << outPath.string() << std::endl;
             return true;
         } catch (const std::exception& e) {
@@ -117,8 +175,13 @@ public:
         }
     }
 
-    static bool loadGame(const std::string& filePath, SaveSnapshot& outSnapshot) {
+    // outMetaCounters (optional, Phase 2): receives the "meta.counters" block.
+    // Legacy saves have no meta block, and a damaged one is ignored — a load
+    // never fails because of the meta data; the map is simply left empty then.
+    static bool loadGame(const std::string& filePath, SaveSnapshot& outSnapshot,
+                         std::map<std::string, int>* outMetaCounters = nullptr) {
         try {
+            if (outMetaCounters != nullptr) outMetaCounters->clear();
             std::ifstream file(ResourcePath::writable(filePath));
             if (!file.is_open()) return false;
 
@@ -198,6 +261,26 @@ public:
                 else if (act == "right") outSnapshot.activeSlot = CharSlot::Right;
             } else {
                 outSnapshot.activeSlot = std::nullopt;
+            }
+
+            // ----- meta blackboard block (best effort, never fatal) -----
+            if (outMetaCounters != nullptr) {
+                outMetaCounters->clear();
+                try {
+                    const auto metaIt = saveJson.find("meta");
+                    if (metaIt != saveJson.end() && metaIt->is_object()) {
+                        const auto countersIt = metaIt->find("counters");
+                        if (countersIt != metaIt->end() && countersIt->is_object()) {
+                            for (auto it = countersIt->begin(); it != countersIt->end(); ++it) {
+                                if (!it.value().is_number_integer()) continue;
+                                (*outMetaCounters)[it.key()] = it.value().get<int>();
+                            }
+                        }
+                    }
+                } catch (const std::exception&) {
+                    // Malformed meta block -> behave exactly like a legacy save.
+                    outMetaCounters->clear();
+                }
             }
 
             return true;
