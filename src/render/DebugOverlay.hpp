@@ -90,17 +90,32 @@ private:
     };
     std::vector<BlackboardRow> cachedBbRows;
 
+    // 📐 版面縮放
+    // 所有尺寸與字級都以「720p 邏輯畫布」為基準定義，再乘上單一係數 uiScale，
+    // 由 gality::logicalSize() 的邏輯高度推導（1920x1080 -> 1.5）。
+    // 繪製與命中判定都走 px() / textPx()，因此按鈕與列的可點範圍永遠對齊畫面。
+    float uiScale = 1.0f;
+
+    float px(float base) const { return base * uiScale; }
+    unsigned textPx(float base) const {
+        return static_cast<unsigned>(std::lround(base * uiScale));
+    }
+
     void updateLayout(const sf::Vector2u& /*winSize*/) {
-        float panelW = 640.0f;
-        float panelH = 500.0f;
+        // 720p 為設計基準；較小畫布維持 1.0（不再縮小以免文字過小），
+        // 上限 3.0 避免超高解析度時面板誇張放大。
+        uiScale = std::clamp(static_cast<float>(gality::logicalSize().y) / 720.0f, 1.0f, 3.0f);
+
+        float panelW = px(640.0f);
+        float panelH = px(500.0f);
         panelBg.setSize(sf::Vector2f(panelW, panelH));
-        panelBg.setPosition(sf::Vector2f(20.0f, 20.0f));
+        panelBg.setPosition(sf::Vector2f(px(20.0f), px(20.0f)));
         panelBg.setFillColor(sf::Color(15, 17, 22, 240));
 
         panelBorder.setSize(sf::Vector2f(panelW, panelH));
-        panelBorder.setPosition(sf::Vector2f(20.0f, 20.0f));
+        panelBorder.setPosition(sf::Vector2f(px(20.0f), px(20.0f)));
         panelBorder.setFillColor(sf::Color::Transparent);
-        panelBorder.setOutlineThickness(1.5f);
+        panelBorder.setOutlineThickness(px(1.5f));
         panelBorder.setOutlineColor(sf::Color(80, 90, 115, 200));
 
         tabButtons.clear();
@@ -112,20 +127,20 @@ private:
             {ActiveTab::Meta, "Meta"}
         };
 
-        float tabX = 35.0f;
-        float tabY = 32.0f;
-        float tabW = 110.0f;   // 五個分頁需縮窄，維持 8px 間距且不超出面板右緣
-        float tabH = 30.0f;
+        float tabX = px(35.0f);
+        float tabY = px(32.0f);
+        float tabW = px(110.0f);   // 五個分頁需縮窄，維持 8px 間距且不超出面板右緣
+        float tabH = px(30.0f);
 
         for (const auto& [tabEnum, tabName] : tabs) {
             tabButtons.push_back({tabEnum, tabName, sf::FloatRect(sf::Vector2f(tabX, tabY), sf::Vector2f(tabW, tabH))});
-            tabX += tabW + 8.0f;
+            tabX += tabW + px(8.0f);
         }
 
-        float trackX = panelBg.getPosition().x + panelBg.getSize().x - 22.0f;
-        float trackY = 80.0f;
-        float trackH = panelBg.getSize().y - 100.0f;
-        scrollbarTrackBounds = sf::FloatRect(sf::Vector2f(trackX, trackY), sf::Vector2f(8.0f, trackH));
+        float trackX = panelBg.getPosition().x + panelBg.getSize().x - px(22.0f);
+        float trackY = px(80.0f);
+        float trackH = panelBg.getSize().y - px(100.0f);
+        scrollbarTrackBounds = sf::FloatRect(sf::Vector2f(trackX, trackY), sf::Vector2f(px(8.0f), trackH));
     }
 
     void clampScroll() {
@@ -141,15 +156,16 @@ private:
             tabShape.setPosition(btn.bounds.position);
             bool isActive = (btn.tab == currentTab);
             tabShape.setFillColor(isActive ? sf::Color(45, 52, 70) : sf::Color(24, 27, 34));
-            tabShape.setOutlineThickness(1.0f);
+            tabShape.setOutlineThickness(px(1.0f));
             tabShape.setOutlineColor(isActive ? sf::Color(100, 149, 237) : sf::Color(60, 65, 80));
             target.draw(tabShape);
 
             sf::Text tabText(*fontPtr);
             tabText.setString(sf::String::fromUtf8(btn.name.begin(), btn.name.end()));
-            tabText.setCharacterSize(14);
+            tabText.setCharacterSize(textPx(15.0f));
             tabText.setFillColor(isActive ? sf::Color::White : sf::Color(180, 185, 200));
-            tabText.setPosition(sf::Vector2f(btn.bounds.position.x + 12.0f, btn.bounds.position.y + 6.0f));
+            tabText.setPosition(sf::Vector2f(btn.bounds.position.x + px(12.0f),
+                                             btn.bounds.position.y + px(6.0f)));
             target.draw(tabText);
         }
     }
@@ -193,7 +209,7 @@ public:
 
     void handleScroll(float delta) {
         if (!isVisible) return;
-        scrollOffset -= delta * 35.0f;
+        scrollOffset -= delta * px(35.0f);
         clampScroll();
     }
 
@@ -359,10 +375,10 @@ private:
     }
 
     void ensureNodeVisible(int index) {
-        float rowHeight = 24.0f;
+        float rowHeight = px(26.0f);   // 與 Node Jumper 列高一致
         float itemTop = index * rowHeight;
         float itemBottom = itemTop + rowHeight;
-        float viewH = panelBg.getSize().y - 120.0f;
+        float viewH = panelBg.getSize().y - px(120.0f);
 
         if (itemTop < scrollOffset) {
             scrollOffset = itemTop;
@@ -387,10 +403,10 @@ public:
         drawTabButtons(target);
 
         // ===== 座標系統 =====
-        float contentX = panelBg.getPosition().x + 25.0f;
-        float contentY = 78.0f;
-        float contentW = panelBg.getSize().x - 60.0f;
-        float viewH = panelBg.getSize().y - 100.0f;
+        float contentX = panelBg.getPosition().x + px(25.0f);
+        float contentY = px(78.0f);
+        float contentW = panelBg.getSize().x - px(60.0f);
+        float viewH = panelBg.getSize().y - px(100.0f);
 
         float panelTop    = panelBg.getPosition().y;
         float panelBottom = panelBg.getPosition().y + panelBg.getSize().y;
@@ -403,55 +419,56 @@ public:
             const auto& intFlags = blackboard.getAllInts();
 
             sf::Text editLabel(*fontPtr);
-            editLabel.setCharacterSize(14);
+            editLabel.setCharacterSize(textPx(16.0f));
             editLabel.setFillColor(sf::Color(255, 215, 0));
             std::string editHead = "Active Variable: [" + (editingVarKey.empty() ? "None Selected" : editingVarKey) + "]";
             editLabel.setString(sf::String::fromUtf8(editHead.begin(), editHead.end()));
             editLabel.setPosition(sf::Vector2f(contentX, contentY));
             target.draw(editLabel);
 
-            float boxY = contentY + 24.0f;
-            inputBoxBounds = sf::FloatRect(sf::Vector2f(contentX, boxY), sf::Vector2f(180.0f, 26.0f));
+            float boxY = contentY + px(26.0f);
+            inputBoxBounds = sf::FloatRect(sf::Vector2f(contentX, boxY), sf::Vector2f(px(180.0f), px(26.0f)));
             sf::RectangleShape inputBox(inputBoxBounds.size);
             inputBox.setPosition(inputBoxBounds.position);
             inputBox.setFillColor(isInputActive ? sf::Color(35, 40, 52) : sf::Color(25, 28, 36));
-            inputBox.setOutlineThickness(1.0f);
+            inputBox.setOutlineThickness(px(1.0f));
             inputBox.setOutlineColor(isInputActive ? sf::Color(100, 149, 237) : sf::Color(70, 75, 90));
             target.draw(inputBox);
 
             std::string displayInput = inputBuffer + (isInputActive ? "_" : "");
             sf::Text inputText(*fontPtr);
-            inputText.setCharacterSize(14);
+            inputText.setCharacterSize(textPx(16.0f));
             inputText.setFillColor(sf::Color::White);
             inputText.setString(sf::String::fromUtf8(displayInput.begin(), displayInput.end()));
-            inputText.setPosition(sf::Vector2f(contentX + 8.0f, boxY + 4.0f));
+            inputText.setPosition(sf::Vector2f(contentX + px(8.0f), boxY + px(4.0f)));
             target.draw(inputText);
 
-            applyBtnBounds = sf::FloatRect(sf::Vector2f(contentX + 190.0f, boxY), sf::Vector2f(70.0f, 26.0f));
+            applyBtnBounds = sf::FloatRect(sf::Vector2f(contentX + px(190.0f), boxY),
+                                           sf::Vector2f(px(70.0f), px(26.0f)));
             sf::RectangleShape applyBtn(applyBtnBounds.size);
             applyBtn.setPosition(applyBtnBounds.position);
             applyBtn.setFillColor(sf::Color(45, 80, 140));
-            applyBtn.setOutlineThickness(1.0f);
+            applyBtn.setOutlineThickness(px(1.0f));
             applyBtn.setOutlineColor(sf::Color(100, 149, 237));
             target.draw(applyBtn);
 
             sf::Text applyText(*fontPtr);
-            applyText.setCharacterSize(13);
+            applyText.setCharacterSize(textPx(15.0f));
             applyText.setFillColor(sf::Color::White);
             applyText.setString("SET");
-            applyText.setPosition(sf::Vector2f(applyBtnBounds.position.x + 22.0f, boxY + 5.0f));
+            applyText.setPosition(sf::Vector2f(applyBtnBounds.position.x + px(22.0f), boxY + px(5.0f)));
             target.draw(applyText);
 
-            float listStartY = boxY + 36.0f;
+            float listStartY = boxY + px(36.0f);
             sf::Text listHeader(*fontPtr);
-            listHeader.setCharacterSize(13);
+            listHeader.setCharacterSize(textPx(15.0f));
             listHeader.setFillColor(sf::Color(160, 170, 185));
             listHeader.setString("Click any row below to load into editor:");
             listHeader.setPosition(sf::Vector2f(contentX, listStartY));
             target.draw(listHeader);
 
-            float rowY = listStartY + 22.0f;
-            float rowH = 22.0f;
+            float rowY = listStartY + px(24.0f);
+            float rowH = px(24.0f);
             float totalHeight = (listStartY - contentY) + static_cast<float>(intFlags.size()) * rowH;
             maxScrollOffset = std::max(0.0f, totalHeight - viewH);
             clampScroll();
@@ -459,7 +476,7 @@ public:
             float cursorY = rowY - scrollOffset;
 
             for (const auto& [key, val] : intFlags) {
-                if (cursorY + rowH >= listStartY && cursorY <= panelBottom - 15.0f) {
+                if (cursorY + rowH >= listStartY && cursorY <= panelBottom - px(15.0f)) {
                     sf::FloatRect rBounds(sf::Vector2f(contentX, cursorY), sf::Vector2f(contentW, rowH));
                     cachedBbRows.push_back({key, val, rBounds});
 
@@ -472,7 +489,7 @@ public:
                     }
 
                     sf::Text rowText(*fontPtr);
-                    rowText.setCharacterSize(14);
+                    rowText.setCharacterSize(textPx(16.0f));
                     rowText.setFillColor(isSelected ? sf::Color(255, 215, 0) : sf::Color(215, 220, 235));
                     std::string line = (isSelected ? " > " : "   ") + key + " = " + std::to_string(val);
                     rowText.setString(sf::String::fromUtf8(line.begin(), line.end()));
@@ -496,7 +513,7 @@ public:
             });
 
             sf::Text header(*fontPtr);
-            header.setCharacterSize(14);
+            header.setCharacterSize(textPx(16.0f));
             header.setFillColor(sf::Color(255, 215, 0));
             std::ostringstream ss;
             ss << "Active: " << currentId << " | UP/DOWN: Select | ENTER: Jump";
@@ -505,26 +522,26 @@ public:
             header.setPosition(sf::Vector2f(contentX, contentY));
             target.draw(header);
 
-            float rowStartY = contentY + 26.0f;
-            float rowHeight = 24.0f;
+            float rowStartY = contentY + px(30.0f);
+            float rowHeight = px(26.0f);
             float totalHeight = static_cast<float>(sortedNodes.size()) * rowHeight;
-            maxScrollOffset = std::max(0.0f, totalHeight - (viewH - 30.0f));
+            maxScrollOffset = std::max(0.0f, totalHeight - (viewH - px(30.0f)));
             clampScroll();
 
             float cursorY = rowStartY - scrollOffset;
             int idx = 0;
 
             for (const auto& [id, nodePtr] : sortedNodes) {
-                sf::FloatRect bounds(sf::Vector2f(contentX, cursorY), sf::Vector2f(contentW - 20.0f, rowHeight));
+                sf::FloatRect bounds(sf::Vector2f(contentX, cursorY), sf::Vector2f(contentW - px(20.0f), rowHeight));
                 cachedNodeEntries.push_back({id, "", nodePtr, bounds});
 
-                if (cursorY + rowHeight >= rowStartY && cursorY <= panelBottom - 15.0f) {
+                if (cursorY + rowHeight >= rowStartY && cursorY <= panelBottom - px(15.0f)) {
                     bool isCursor = (idx == selectedNodeIndex);
                     bool isPlaying = (id == currentId);
 
                     if (isCursor || isPlaying) {
-                        sf::RectangleShape highlight(sf::Vector2f(contentW - 20.0f, rowHeight - 2.0f));
-                        highlight.setPosition(sf::Vector2f(contentX, cursorY + 1.0f));
+                        sf::RectangleShape highlight(sf::Vector2f(contentW - px(20.0f), rowHeight - px(2.0f)));
+                        highlight.setPosition(sf::Vector2f(contentX, cursorY + px(1.0f)));
                         if (isCursor && isPlaying) highlight.setFillColor(sf::Color(45, 90, 60, 200));
                         else if (isCursor) highlight.setFillColor(sf::Color(55, 65, 85, 200));
                         else highlight.setFillColor(sf::Color(35, 70, 50, 150));
@@ -532,7 +549,7 @@ public:
                     }
 
                     sf::Text rowText(*fontPtr);
-                    rowText.setCharacterSize(13);
+                    rowText.setCharacterSize(textPx(15.0f));
                     if (isPlaying) rowText.setFillColor(sf::Color(120, 240, 140));
                     else if (isCursor) rowText.setFillColor(sf::Color(255, 255, 255));
                     else rowText.setFillColor(sf::Color(190, 195, 210));
@@ -542,7 +559,7 @@ public:
                          nodePtr->type == NodeType::Choice   ? "Choice" :
                          nodePtr->type == NodeType::Condition ? "Condition" : "Action") + "]";
                     rowText.setString(sf::String::fromUtf8(label.begin(), label.end()));
-                    rowText.setPosition(sf::Vector2f(contentX, cursorY + 2.0f));
+                    rowText.setPosition(sf::Vector2f(contentX, cursorY + px(2.0f)));
                     target.draw(rowText);
                 }
                 cursorY += rowHeight;
@@ -606,10 +623,10 @@ public:
             std::string diagStr = ss.str();
 
             // ⚠️ 可視區域（在面板座標系中）
-            float textAreaX = panelBg.getPosition().x + 10.0f;
+            float textAreaX = panelBg.getPosition().x + px(10.0f);
             float textAreaY = contentY;
-            float textAreaW = panelBg.getSize().x - 30.0f;   // 留給滾動條空間
-            float textAreaH = (panelBottom - 20.0f) - textAreaY;
+            float textAreaW = panelBg.getSize().x - px(30.0f);   // 留給滾動條空間
+            float textAreaH = (panelBottom - px(20.0f)) - textAreaY;
 
             // ⚠️ 建立離屏緩衝區（只在大小變化時重建）
             sf::Vector2u neededSize(
@@ -627,12 +644,12 @@ public:
 
             // ⚠️ 準備文字
             sf::Text diagText(*fontPtr);
-            diagText.setCharacterSize(14);
+            diagText.setCharacterSize(textPx(16.0f));
             diagText.setFillColor(sf::Color(220, 225, 235));
             diagText.setString(sf::String::fromUtf8(diagStr.begin(), diagStr.end()));
 
             sf::FloatRect textBounds = diagText.getLocalBounds();
-            maxScrollOffset = std::max(0.0f, textBounds.size.y - textAreaH + 20.0f);
+            maxScrollOffset = std::max(0.0f, textBounds.size.y - textAreaH + px(20.0f));
             clampScroll();
 
             // ⚠️ 在離屏緩衝區繪製文字
@@ -640,7 +657,7 @@ public:
             diagBuffer.clear(sf::Color::Transparent);
 
             // 文字位置：緩衝區內的 (15, 8 - scrollOffset)
-            diagText.setPosition(sf::Vector2f(15.0f, 8.0f - scrollOffset));
+            diagText.setPosition(sf::Vector2f(px(15.0f), px(8.0f) - scrollOffset));
             diagBuffer.draw(diagText);
 
             diagBuffer.display();
@@ -652,7 +669,7 @@ public:
 
             // ⚠️ 底部漸層提示
             if (maxScrollOffset > 0.0f && scrollOffset < maxScrollOffset - 1.0f) {
-                float fadeHeight = 25.0f;
+                float fadeHeight = px(25.0f);
                 sf::RectangleShape fade(sf::Vector2f(textAreaW, fadeHeight));
                 fade.setPosition(sf::Vector2f(
                     textAreaX,
@@ -669,22 +686,23 @@ public:
         // Console 分頁
         // ============================================================================
         else if (currentTab == ActiveTab::Console) {
-            float rowY = contentY + 10.0f;
-            float totalHeight = static_cast<float>(logHistory.size()) * 22.0f;
+            float rowY = contentY + px(10.0f);
+            float rowH = px(24.0f);
+            float totalHeight = static_cast<float>(logHistory.size()) * rowH;
             maxScrollOffset = std::max(0.0f, totalHeight - viewH);
             clampScroll();
 
             float cursorY = rowY - scrollOffset;
             for (const auto& logMsg : logHistory) {
-                if (cursorY + 22.0f >= rowY && cursorY <= panelBottom - 15.0f) {
+                if (cursorY + rowH >= rowY && cursorY <= panelBottom - px(15.0f)) {
                     sf::Text text(*fontPtr);
-                    text.setCharacterSize(13);
+                    text.setCharacterSize(textPx(15.0f));
                     text.setFillColor(sf::Color(160, 205, 245));
                     text.setString(sf::String::fromUtf8(logMsg.begin(), logMsg.end()));
                     text.setPosition(sf::Vector2f(contentX, cursorY));
                     target.draw(text);
                 }
-                cursorY += 22.0f;
+                cursorY += rowH;
             }
         }
 
@@ -700,7 +718,7 @@ public:
                 scrollOffset = 0.0f;
 
                 sf::Text notAttached(*fontPtr);
-                notAttached.setCharacterSize(14);
+                notAttached.setCharacterSize(textPx(16.0f));
                 notAttached.setFillColor(sf::Color(220, 170, 130));
                 std::string msg = "Meta store not attached";
                 notAttached.setString(sf::String::fromUtf8(msg.begin(), msg.end()));
@@ -708,7 +726,7 @@ public:
                 target.draw(notAttached);
             } else {
                 sf::Text hint(*fontPtr);
-                hint.setCharacterSize(13);
+                hint.setCharacterSize(textPx(15.0f));
                 hint.setFillColor(sf::Color(160, 170, 185));
                 std::string hintStr = "Engine-owned counters (read-only):";
                 hint.setString(sf::String::fromUtf8(hintStr.begin(), hintStr.end()));
@@ -735,17 +753,17 @@ public:
                                             std::to_string(blackboard.readValue(key, 0))});
                 }
 
-                float listStartY = contentY + 22.0f;
-                float rowH = 22.0f;
+                float listStartY = contentY + px(24.0f);
+                float rowH = px(24.0f);
                 float totalHeight = (listStartY - contentY) + static_cast<float>(lines.size()) * rowH;
                 maxScrollOffset = std::max(0.0f, totalHeight - viewH);
                 clampScroll();
 
                 float cursorY = listStartY - scrollOffset;
                 for (const auto& line : lines) {
-                    if (cursorY + rowH >= listStartY && cursorY <= panelBottom - 15.0f) {
+                    if (cursorY + rowH >= listStartY && cursorY <= panelBottom - px(15.0f)) {
                         sf::Text rowText(*fontPtr);
-                        rowText.setCharacterSize(14);
+                        rowText.setCharacterSize(textPx(16.0f));
                         rowText.setFillColor(line.isHeader ? sf::Color(255, 215, 0)
                                                            : sf::Color(215, 220, 235));
                         rowText.setString(sf::String::fromUtf8(line.text.begin(), line.text.end()));
@@ -768,7 +786,7 @@ public:
 
             float trackH = scrollbarTrackBounds.size.y;
             float totalContentH = maxScrollOffset + trackH;
-            float thumbH = std::max(25.0f, (trackH / totalContentH) * trackH);
+            float thumbH = std::max(px(25.0f), (trackH / totalContentH) * trackH);
             float thumbY = scrollbarTrackBounds.position.y + (scrollOffset / maxScrollOffset) * (trackH - thumbH);
 
             scrollbarThumbBounds = sf::FloatRect(sf::Vector2f(scrollbarTrackBounds.position.x, thumbY),
